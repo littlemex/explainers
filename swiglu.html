@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwiGLU は何が良いのか</title>
+<style>
+:root{--ink:#12241c;--ink2:#3c5a4c;--line:#d5e3da;--bg:#f6faf7;--card:#fff;
+--g:#1f7a4d;--g2:#2f9e63;--gp:#e8f4ec;--gd:#0f4a2e;--warn:#8a5a12;--warnbg:#fdf3e2;--bad:#8f2f2f;--badbg:#fbeceb;
+--b:#1d4e8f;--bp:#e6eef8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.85;font-size:16px;
+font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:36px 24px 90px}
+a{color:var(--g)}
+.nav{font-size:13.5px;color:var(--ink2);margin-bottom:18px}
+h1{font-size:25px;margin:0 0 12px;line-height:1.5;border-bottom:3px solid var(--g);padding-bottom:14px}
+h2{font-size:20px;margin:48px 0 12px;padding-left:12px;border-left:5px solid var(--g2)}
+h3{font-size:16.5px;margin:28px 0 8px;color:var(--gd)}
+.lead{background:var(--gp);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:0 0 10px}
+.lead b{color:var(--gd)}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:var(--gp);color:var(--gd);font-weight:600}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+td.no{background:var(--badbg)} td.y{background:#eef7f1}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:16px 0}
+.warn{background:var(--warnbg);border:1px solid #e6cf9e;border-radius:10px;padding:14px 16px;margin:16px 0}
+.warn b{color:var(--warn)}
+.bad{background:var(--badbg);border:1px solid #e7bdba;border-radius:10px;padding:14px 16px;margin:16px 0}
+.bad b{color:var(--bad)}
+.note{background:var(--bp);border:1px solid #bed3ea;border-radius:10px;padding:14px 16px;margin:16px 0}
+.note b{color:var(--b)}
+pre{background:#10241b;color:#dff1e6;padding:14px 16px;border-radius:9px;overflow-x:auto;
+font-size:12.6px;line-height:1.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre .c{color:#8fd6b4} pre .r{color:#ffb3ac} pre .o{color:#ffd79a} pre .k{color:#9ecbff}
+code{background:var(--gp);padding:1px 5px;border-radius:4px;font-size:13.5px;
+font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre code{background:none;color:inherit;padding:0;font-size:inherit}
+figure{margin:22px 0;text-align:center}
+figcaption{font-size:13.5px;color:var(--ink2);margin-top:8px;text-align:left}
+ul,ol{padding-left:22px} li{margin:5px 0}
+.foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);font-size:13.5px;color:var(--ink2)}
+.big{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}
+.big>div{flex:1 1 220px;text-align:center;border:1px solid var(--line);border-radius:10px;padding:14px 10px;
+background:var(--card)}
+.big b{display:block;font-size:28px;line-height:1.15;color:var(--gd);font-variant-numeric:tabular-nums}
+.big span{font-size:12.5px;color:var(--ink2)}
+.who{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}
+.who>div{flex:1 1 300px;border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card)}
+.who h4{margin:0 0 6px;font-size:15.5px;color:var(--gd)}
+.who p{margin:4px 0;font-size:14px;color:var(--ink2)}
+.who .t{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:20px;margin-bottom:6px;
+background:var(--g);color:#fff}
+.who .t.b{background:var(--b)}
+pre{position:relative}
+.copy{position:absolute;top:6px;right:6px;font:12px ui-monospace,Menlo,monospace;background:#1f7a4d;color:#fff;
+border:0;border-radius:5px;padding:3px 9px;cursor:pointer;opacity:.85}
+.copy:hover{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="nav"><a href="index.html">全体の目次</a> &nbsp;/&nbsp; SwiGLU</p>
+<h1>SwiGLU は何が良いのか<br>FFN の中に「掛け算のゲート」を入れると、同じ大きさで損失が下がる</h1>
+
+<div class="lead">
+<p><b>結論から。</b>SwiGLU は、FFN の 1 本目の行列を 2 本に分け、片方に Swish を通してもう片方に<b>要素ごとに掛ける</b>形です。行列が 3 本に増える分だけ中間の幅を 2/3 に縮め、パラメータ数と計算量をそろえても、元の論文では ReLU の FFN より損失が下がりました。ただし論文の著者自身が<b>なぜ効くのかは説明しない</b>と書いており、良さは今も実測で支えられている、というのが正確な言い方です。</p>
+<p style="margin-bottom:0"><b>この文書でやったこと。</b>Shazeer の論文 (arXiv:2002.05202) の式と表を原文で確かめ、パラメータ数を自分で計算し直しました。最後に、Trainium3SR と Ergo の記事の文脈で、ゲートの無い ReLU² と比べたときの実装の違いに触れます。</p>
+</div>
+
+<h2>1. 形: 行列の結果どうしを掛ける</h2>
+<p>元の Transformer の FFN は、行列を掛けて活性化関数を通し、もう 1 本の行列を掛けるだけです。SwiGLU は 1 本目を <code>W</code> (gate) と <code>V</code> (up) の 2 本にし、<code>Swish(xW)</code> を <code>xV</code> に要素ごとに掛けてから、<code>W2</code> (down) を掛けます。</p>
+<pre>FFN_ReLU(x)   = max(xW1, 0) W2
+FFN_SwiGLU(x) = (Swish1(xW) ⊗ xV) W2      <span class="c"># Swish1(z) = z·σ(z) = SiLU</span></pre>
+<figure><svg viewBox="0 0 880 380" width="100%" style="max-width:880px" role="img" aria-label="ReLU の FFN、SwiGLU の FFN、ゲートの無い ReLU² の FFN の形の比較"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker></defs><text x="140" y="26" font-size="14" fill="#10241b" text-anchor="middle" font-weight="700">元の Transformer (ReLU)</text><rect x="90" y="40" width="100" height="34" rx="8" fill="#fff" stroke="#3c5a4c" stroke-width="1.5"/><text x="140.0" y="62.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">x</text><rect x="80" y="110" width="120" height="40" rx="8" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="1.5"/><text x="140.0" y="135.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">x W1 (up)</text><path d="M140 74 L140 108" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><rect x="80" y="180" width="120" height="36" rx="8" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1.5"/><text x="140.0" y="203.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">ReLU</text><path d="M140 150 L140 178" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><rect x="80" y="300" width="120" height="36" rx="8" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="1.5"/><text x="140.0" y="323.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">W2 (down)</text><path d="M140 216 L140 298" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><text x="140" y="362" font-size="12" fill="#3c5a4c" text-anchor="middle">行列 2 本</text><text x="440" y="26" font-size="14" fill="#10241b" text-anchor="middle" font-weight="700">SwiGLU</text><rect x="390" y="40" width="100" height="34" rx="8" fill="#fff" stroke="#3c5a4c" stroke-width="1.5"/><text x="440.0" y="62.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">x</text><rect x="320" y="110" width="110" height="40" rx="8" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1.5"/><text x="375.0" y="135.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">x W (gate)</text><rect x="450" y="110" width="110" height="40" rx="8" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="1.5"/><text x="505.0" y="135.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">x V (up)</text><path d="M425 74 L380 108" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><path d="M455 74 L500 108" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><rect x="320" y="180" width="110" height="36" rx="8" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1.5"/><text x="375.0" y="203.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">Swish</text><path d="M375 150 L375 178" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><circle cx="440" cy="262" r="17" fill="#fbeceb" stroke="#8f2f2f" stroke-width="1.8"/><text x="440" y="268" font-size="17" text-anchor="middle" fill="#8f2f2f" font-weight="700">×</text><path d="M375 216 L426 252" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><path d="M505 150 L454 252" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><text x="470" y="236" font-size="11.5" fill="#8f2f2f">要素ごとの積</text><rect x="380" y="300" width="120" height="36" rx="8" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="1.5"/><text x="440.0" y="323.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">W2 (down)</text><path d="M440 279 L440 298" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><text x="440" y="362" font-size="12" fill="#3c5a4c" text-anchor="middle">行列 3 本、中間の幅 2/3</text><text x="740" y="26" font-size="14" fill="#10241b" text-anchor="middle" font-weight="700">Ergo の Expert (ReLU²)</text><rect x="690" y="40" width="100" height="34" rx="8" fill="#fff" stroke="#3c5a4c" stroke-width="1.5"/><text x="740.0" y="62.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">x</text><rect x="680" y="110" width="120" height="40" rx="8" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="1.5"/><text x="740.0" y="135.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">x W1 (up)</text><path d="M740 74 L740 108" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><rect x="680" y="180" width="120" height="36" rx="8" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1.5"/><text x="740.0" y="203.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">ReLU²</text><path d="M740 150 L740 178" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><rect x="680" y="300" width="120" height="36" rx="8" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="1.5"/><text x="740.0" y="323.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">W2 (down)</text><path d="M740 216 L740 298" stroke="#3c5a4c" stroke-width="1.8" marker-end="url(#a)"/><text x="740" y="362" font-size="12" fill="#3c5a4c" text-anchor="middle">行列 2 本</text></svg>
+<figcaption>SwiGLU だけが、2 つの行列の結果を要素ごとに掛ける段を持ちます。Ergo の Expert は、ゲートを持たずに活性化関数だけを ReLU² にした、行列 2 本の形です。</figcaption></figure>
+<p>GLU (Gated Linear Unit) は Dauphin らが 2016 年に出した形で、掛ける側に sigmoid を使います。Shazeer は、この sigmoid を ReLU、GELU、Swish に替えたものを ReGLU、GEGLU、SwiGLU と名付け、何も通さないものを Bilinear として比べました。</p>
+
+<h2>2. 行列が 3 本でも、大きさはそろえて比べている</h2>
+<p>比べ方が公平なのがこの論文の要点です。行列が 1 本増える分、中間の幅 <code>d_ff</code> を 3072 から 2048 に縮め、パラメータ数と計算量を元の FFN と同じにしています。T5 の base の設定 (<code>d_model</code> = 768) で 1 層分を計算すると、どちらも 4,718,592 個です。</p>
+<figure><svg viewBox="0 0 880 170" width="100%" style="max-width:880px" role="img" aria-label="中間の幅を 3072 から 2048 に縮めると、行列 3 本でもパラメータ数が同じになる"><text x="10" y="40" font-size="13" fill="#10241b" font-weight="600">ReLU: 2 本 × 3072</text><rect x="200.0" y="22" width="333.92" height="30" rx="4" fill="#e6eef8" stroke="#1d4e8f"/><rect x="537.9200000000001" y="22" width="333.92" height="30" rx="4" fill="#e6eef8" stroke="#1d4e8f"/><text x="10" y="100" font-size="13" fill="#10241b" font-weight="600">SwiGLU: 3 本 × 2048</text><rect x="200.0" y="82" width="221.28" height="30" rx="4" fill="#fdf3e2" stroke="#8a5a12"/><rect x="425.28" y="82" width="221.28" height="30" rx="4" fill="#e8f4ec" stroke="#1f7a4d"/><rect x="650.56" y="82" width="221.28" height="30" rx="4" fill="#e8f4ec" stroke="#1f7a4d"/><text x="883.84" y="42" font-size="12" fill="#3c5a4c">4,718,592</text><text x="883.84" y="102" font-size="12" fill="#3c5a4c">4,718,592</text><text x="200" y="146" font-size="11.5" fill="#3c5a4c">箱の長さは中間の幅に比例 (d_model = 768 で 1 層分の FFN のパラメータ数)</text></svg>
+<figcaption>2 × 768 × 3072 と 3 × 768 × 2048 は同じ値です (筆者の計算)。LLaMA などが中間の幅を「4d の 2/3」にしているのは、この合わせ方を引き継いでいるからです。</figcaption></figure>
+
+<h2>3. 何が良いのか: 同じ大きさで損失が下がった</h2>
+<p>T5 の事前学習 (C4 のスパン埋め、524,288 ステップ) で、held-out の log-perplexity を比べた結果が次の図です。ReLU の 1.677 に対して SwiGLU は 1.636 で、0.041 下がりました。ゲートを持つ 5 つはすべて ReLU より下がり、ゲートを持たずに活性化関数だけを替えた GELU と Swish は、ほとんど変わらないか少し上がりました。</p>
+<figure><svg viewBox="0 0 880 290" width="100%" style="max-width:880px" role="img" aria-label="T5 の事前学習 524,288 ステップ後に、ReLU と比べて log-perplexity がどれだけ下がったか"><line x1="330" y1="12" x2="330" y2="262" stroke="#10241b" stroke-width="1.5"/><text x="250" y="37" font-size="13" text-anchor="end" fill="#10241b" font-weight="400">GEGLU</text><rect x="330" y="20" width="396.0" height="24" rx="3" fill="#e8f4ec" stroke="#1f7a4d"/><text x="734.0" y="37" font-size="12" fill="#3c5a4c" text-anchor="start">-0.044</text><text x="250" y="71" font-size="13" text-anchor="end" fill="#10241b" font-weight="700">SwiGLU</text><rect x="330" y="54" width="369.0" height="24" rx="3" fill="#1f7a4d" stroke="#1f7a4d"/><text x="707.0" y="71" font-size="12" fill="#3c5a4c" text-anchor="start">-0.041</text><text x="250" y="105" font-size="13" text-anchor="end" fill="#10241b" font-weight="400">ReGLU</text><rect x="330" y="88" width="288.0" height="24" rx="3" fill="#e8f4ec" stroke="#1f7a4d"/><text x="626.0" y="105" font-size="12" fill="#3c5a4c" text-anchor="start">-0.032</text><text x="250" y="139" font-size="13" text-anchor="end" fill="#10241b" font-weight="400">Bilinear</text><rect x="330" y="122" width="261.0" height="24" rx="3" fill="#e8f4ec" stroke="#1f7a4d"/><text x="599.0" y="139" font-size="12" fill="#3c5a4c" text-anchor="start">-0.029</text><text x="250" y="173" font-size="13" text-anchor="end" fill="#10241b" font-weight="400">GLU</text><rect x="330" y="156" width="126.0" height="24" rx="3" fill="#e8f4ec" stroke="#1f7a4d"/><text x="464.0" y="173" font-size="12" fill="#3c5a4c" text-anchor="start">-0.014</text><text x="250" y="207" font-size="13" text-anchor="end" fill="#10241b" font-weight="400">GELU</text><rect x="312.0" y="190" width="18.0" height="24" rx="3" fill="#fbeceb" stroke="#8f2f2f"/><text x="338" y="207" font-size="12" fill="#3c5a4c" text-anchor="start">+0.002</text><text x="250" y="241" font-size="13" text-anchor="end" fill="#10241b" font-weight="400">Swish</text><rect x="276.0" y="224" width="54.0" height="24" rx="3" fill="#fbeceb" stroke="#8f2f2f"/><text x="338" y="241" font-size="12" fill="#3c5a4c" text-anchor="start">+0.006</text><text x="330" y="282" font-size="11.5" fill="#3c5a4c" text-anchor="middle">ReLU (1.677) の位置</text><text x="530" y="282" font-size="11.5" fill="#1f7a4d">右ほど ReLU より損失が低い</text></svg>
+<figcaption>緑の枠はゲートを持つ形、赤の枠は活性化関数だけを替えた形です。効いているのは活性化関数の種類より、<b>ゲートの掛け算があるかどうか</b>だと読めます。</figcaption></figure>
+<table>
+<tr><th>FFN</th><th>65,536 ステップ (括弧は 4 回の標準偏差)</th><th>524,288 ステップ</th></tr>
+<tr><td>ReLU (基準)</td><td class="n">1.997 (0.005)</td><td class="n">1.677</td></tr>
+<tr><td>GELU</td><td class="n">1.983 (0.005)</td><td class="n">1.679</td></tr>
+<tr><td>Swish</td><td class="n">1.994 (0.003)</td><td class="n">1.683</td></tr>
+<tr><td>GLU</td><td class="n">1.982 (0.006)</td><td class="n">1.663</td></tr>
+<tr><td>Bilinear</td><td class="n">1.960 (0.005)</td><td class="n">1.648</td></tr>
+<tr><td class="y">GEGLU</td><td class="n y">1.942 (0.004)</td><td class="n y">1.633</td></tr>
+<tr><td class="y">SwiGLU</td><td class="n y">1.944 (0.010)</td><td class="n y">1.636</td></tr>
+<tr><td>ReGLU</td><td class="n">1.953 (0.003)</td><td class="n">1.645</td></tr>
+</table>
+<p>短い学習 (65,536 ステップ) でも、SwiGLU と ReLU の差 0.053 は標準偏差 0.005〜0.010 の 5 倍以上あり、偶然の揺れでは説明しにくい大きさです。下流の課題 (GLUE、SuperGLUE、SQuAD) でも GLU 系が多くの課題で上でしたが、論文は「結果にはばらつきがある」と断っています。</p>
+<div class="note"><p style="margin:0"><b>なぜ効くのかは、論文は答えていません。</b>結論の節には「なぜこれらが効くのかは説明しない。その成功は、ほかのすべてと同じく神の恵みによる」とあります。よく挙げられる説明は、要素ごとの掛け算で入力の 2 次の相互作用を 1 層で表せること、gate が入力に応じて通す量を連続的に絞れること、Swish が ReLU のように 0 で完全に止まらないことの 3 つですが、どれも証明された理由ではなく、筆者が見た範囲の通説です。</p></div>
+
+<h2>4. コスト: 学習では得、推論のカーネルでは手間が増える</h2>
+<p>パラメータ数と FLOP は同じなので、学習の損失あたりのコストでは SwiGLU が得をします。一方、実装では次の違いが出ます。</p>
+<table>
+<tr><th></th><th>ReLU の FFN、ゲートの無い ReLU²</th><th>SwiGLU</th></tr>
+<tr><td>行列</td><td>2 本 (up、down)</td><td>3 本 (gate、up、down)。gate と up は 1 本につなげて 1 回の行列積にすることが多い</td></tr>
+<tr><td>中間で持つ値</td><td>1 本目の結果を活性化関数に通すだけ</td><td>gate の結果と up の結果を<b>同時に</b>持ってから掛ける</td></tr>
+<tr><td>1 個の行列の幅</td><td>同じ大きさなら広い (例 3072)</td><td>狭い (例 2048)</td></tr>
+</table>
+<p>Trainium3SR と Ergo の記事では、この「2 つの結果を同時に持って掛ける」段が、NeuronCore-v4 で行列の結果を置く PSUM が小さいことと、2 つの結果を掛け合わせる演算に制約があることにぶつかる、と読みました。Ergo の Expert はゲートを持たない ReLU² で、行列 2 本の形に戻しています。ReLU² は Primer (So ら、2021 年) が探索で見つけた活性化関数です。ゲートを捨てても、活性化関数を ReLU² にすることで品質を保てるかどうかは、Ergo の公開資料からは確かめられていません。</p>
+
+<h2>5. この文書で扱っていないこと</h2>
+<ul>
+<li>大きなモデルでの比較は扱っていません。上の数字は T5 base (エンコーダとデコーダ各 12 層) の結果だけです。</li>
+<li>SwiGLU と ReLU² を同じ条件で比べた結果は、この文書では確かめていません。</li>
+<li>Swish の β は論文では 1 に固定 (Swish1、つまり SiLU) です。β を学習させる形は比べていません。</li>
+</ul>
+
+<div class="lead"><p style="margin:0"><b>まとめ。</b>SwiGLU の良さは「行列の結果どうしを掛けるゲート」にあり、同じパラメータ数と計算量で損失を下げたことが実測で示されています。理由はまだ説明されておらず、推論のカーネルでは 2 つの結果を同時に持つ手間が増えます。Ergo はその手間を避けて、ゲートの無い ReLU² を選んでいます。</p></div>
+
+<p class="foot">出典: Noam Shazeer, <a href="https://arxiv.org/abs/2002.05202">GLU Variants Improve Transformer</a> (2020) の式 (6)、3.1 節、表 1、4 節を原文で確認。GLU は Dauphin ら (arXiv:1612.08083)、ReLU² は So ら <a href="https://arxiv.org/abs/2109.08668">Primer</a> (arXiv:2109.08668)。パラメータ数と差の値は筆者の計算。Ergo と Trainium3SR の部分は <a href="https://zenn.dev/tosshi/articles/815173d07fa04a">Trainium3SR と Ergo の協調設計を読む</a> を参照。</p>
+</div>
+<script>
+/* Every code block gets a copy button that copies the text exactly as shown. */
+document.querySelectorAll('pre').forEach(function (pre) {
+  var b = document.createElement('button');
+  b.className = 'copy'; b.type = 'button'; b.textContent = 'コピー';
+  var text = (pre.querySelector('code') || pre).textContent;
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(text).then(function () {
+      b.textContent = 'コピーしました'; setTimeout(function () { b.textContent = 'コピー'; }, 1500);
+    });
+  });
+  pre.appendChild(b);
+});
+</script>
+</body>
+</html>
