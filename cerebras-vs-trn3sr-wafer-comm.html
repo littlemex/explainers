@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cerebras と Trainium3SR: ウェハーの中と外の通信</title>
+<style>
+:root{--ink:#12241c;--ink2:#3c5a4c;--line:#d5e3da;--bg:#f6faf7;--card:#fff;
+--g:#1f7a4d;--g2:#2f9e63;--gp:#e8f4ec;--gd:#0f4a2e;--warn:#8a5a12;--warnbg:#fdf3e2;--bad:#8f2f2f;--badbg:#fbeceb;
+--b:#1d4e8f;--bp:#e6eef8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.85;font-size:16px;
+font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:36px 24px 90px}
+a{color:var(--g)}
+.nav{font-size:13.5px;color:var(--ink2);margin-bottom:18px}
+h1{font-size:25px;margin:0 0 12px;line-height:1.5;border-bottom:3px solid var(--g);padding-bottom:14px}
+h2{font-size:20px;margin:48px 0 12px;padding-left:12px;border-left:5px solid var(--g2)}
+h3{font-size:16.5px;margin:28px 0 8px;color:var(--gd)}
+.lead{background:var(--gp);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:0 0 10px}
+.lead b{color:var(--gd)}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:var(--gp);color:var(--gd);font-weight:600}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+td.no{background:var(--badbg)} td.y{background:#eef7f1}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:16px 0}
+.warn{background:var(--warnbg);border:1px solid #e6cf9e;border-radius:10px;padding:14px 16px;margin:16px 0}
+.warn b{color:var(--warn)}
+.bad{background:var(--badbg);border:1px solid #e7bdba;border-radius:10px;padding:14px 16px;margin:16px 0}
+.bad b{color:var(--bad)}
+.note{background:var(--bp);border:1px solid #bed3ea;border-radius:10px;padding:14px 16px;margin:16px 0}
+.note b{color:var(--b)}
+pre{background:#10241b;color:#dff1e6;padding:14px 16px;border-radius:9px;overflow-x:auto;
+font-size:12.6px;line-height:1.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre .c{color:#8fd6b4} pre .r{color:#ffb3ac} pre .o{color:#ffd79a} pre .k{color:#9ecbff}
+code{background:var(--gp);padding:1px 5px;border-radius:4px;font-size:13.5px;
+font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre code{background:none;color:inherit;padding:0;font-size:inherit}
+figure{margin:22px 0;text-align:center}
+figcaption{font-size:13.5px;color:var(--ink2);margin-top:8px;text-align:left}
+ul,ol{padding-left:22px} li{margin:5px 0}
+.foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);font-size:13.5px;color:var(--ink2)}
+.big{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}
+.big>div{flex:1 1 220px;text-align:center;border:1px solid var(--line);border-radius:10px;padding:14px 10px;
+background:var(--card)}
+.big b{display:block;font-size:28px;line-height:1.15;color:var(--gd);font-variant-numeric:tabular-nums}
+.big span{font-size:12.5px;color:var(--ink2)}
+.who{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}
+.who>div{flex:1 1 300px;border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card)}
+.who h4{margin:0 0 6px;font-size:15.5px;color:var(--gd)}
+.who p{margin:4px 0;font-size:14px;color:var(--ink2)}
+.who .t{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:20px;margin-bottom:6px;
+background:var(--g);color:#fff}
+.who .t.b{background:var(--b)}
+pre{position:relative}
+.copy{position:absolute;top:6px;right:6px;font:12px ui-monospace,Menlo,monospace;background:#1f7a4d;color:#fff;
+border:0;border-radius:5px;padding:3px 9px;cursor:pointer;opacity:.85}
+.copy:hover{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="nav"><a href="index.html">全体の目次</a> &nbsp;/&nbsp; <a href="trn-refs-trn3sr-ergo.html">Trainium3SR と Ergo の参考資料</a> &nbsp;/&nbsp; Cerebras と Trainium3SR の通信</p>
+
+<h1>Cerebras と Trainium3SR: ウェハーの中と外の通信<br>テンソル並列はどこまで広げられ、KV キャッシュはどこに置かれるか</h1>
+
+<div class="lead">
+<p><b>結論から。</b>Cerebras は、1 つの層の計算をウェハー 1 枚の中の 90 万個のコアで分け合い (ウェハーの中のテンソル並列)、ウェハーとウェハーの間はパイプラインでしかつなぎません。そのため、1 つの層の重みと、その層の KV キャッシュは、同じウェハーの 44 GB の SRAM に収める必要があります。Trainium3SR は逆に、チップ 1 個の SRAM は 4 GB と小さいものの、同じ sled の 4 チップでテンソル並列を組み、KV キャッシュは sled の DDR5 と Trainium3 の HBM に逃がします。<b>両者の違いは、テンソル並列で揃え合う通信を、どこまで安く行えるかで決まります。</b></p>
+<p style="margin-bottom:0"><b>このページでやったこと。</b>Cerebras の白書、Cerebras のブログ、SemiAnalysis の記事を原文で読み、数値を取り出しました。筆者の計算は、その数値から自分で計算し直したものです。どの文が誰の情報かは、文の中に出どころを書いています。</p>
+</div>
+
+<h2>0. 要約の表</h2>
+
+<table>
+<tr><th>#</th><th>なぜ</th><th>どう測った</th><th>他の選択肢</th><th>結果</th><th>関連</th></tr>
+<tr><td class="n">1</td><td>ウェハーの中の通信がどれだけ速いかを知る</td><td>Cerebras の白書の値 (コアの間は 1 クロック、WSE-2 のクロックは 1.1 GHz)</td><td>チップを並べる構成 (Trainium3SR)</td><td>隣のコアまで約 0.9 ns。ウェハーを端から端まで渡っても約 0.86 µs (筆者の計算、正方形と仮定)</td><td>2、3</td></tr>
+<tr><td class="n">2</td><td>ウェハーの外の通信がどれだけ遅いかを知る</td><td>Cerebras のブログの値 (RDMA over Ethernet で 1 回約 2 µs)</td><td>Trainium3SR のラック内 NeuronLink (1 µs 未満)、ラック間 EFA (3.6〜10 µs)、どちらも SemiAnalysis の値</td><td>外への 1 回は、ウェハーの中の隣のコアまでの 1 回の約 2,200 倍。外への帯域の数値は公開資料で見つからない</td><td>3、4</td></tr>
+<tr><td class="n">3</td><td>テンソル並列をウェハーの外まで広げるとどうなるか</td><td>筆者の計算。Ergo の 64 層で、1 層あたり 2 回揃える一般的な形と仮定</td><td>パイプライン並列だけで外とつなぐ</td><td>1 トークンあたり 128 回 × 2 µs = 256 µs。Amazon が示した 1 秒 2,200 トークンなら 1 トークンは約 455 µs で、その半分以上を使う</td><td>1、2</td></tr>
+<tr><td class="n">4</td><td>KV キャッシュをウェハーに置ける人数を知る</td><td>Cerebras のブログの例 (Kimi K3、1 層 16 GB、1 枚に 1 層、残り 28 GB を KV キャッシュに)。Ergo は筆者の計算</td><td>Trainium3SR の DDR5 のプールでの入れ替え</td><td>Ergo の global の層を 1 枚に 1 層置くと、文脈 14.2 万トークンで 1 枚あたり約 58 人 (筆者の計算)</td><td>5</td></tr>
+<tr><td class="n">5</td><td>prefill から decode へ KV キャッシュを運ぶ重さを知る</td><td>筆者の計算。Ergo で 1 人 9.3 GB (前の記事の値)</td><td>prefill と decode を同じ機械で行う</td><td>50 GB/s の線で約 0.19 s、200 GB/s で約 47 ms。Cerebras も Trainium3SR も、prefill は別の機械に任せて運んでいる</td><td>4</td></tr>
+<tr><td class="n">6</td><td>クロックが低いのかを知る</td><td>Cerebras のブログの値 (WSE-2 で 1.1 GHz、タイミングの余裕の設計)</td><td>—</td><td>WSE-3 のクロックは公開資料で見つからない。余裕を広く取る代わりに失うのは、コアの能力の 1% 未満と Cerebras は書いている</td><td>1</td></tr>
+</table>
+
+<h2>1. ウェハーの中: 90 万個のコアが 1 枚の網でつながる</h2>
+
+<p>Cerebras の WSE-3 は、ウェハーから 1 個のチップを切り出さずに、ウェハーの中央の 46,225 mm² をそのまま 1 個のチップとして使います。Cerebras の白書によると、WSE-3 は 84 個のダイ (露光 1 回で焼ける区画) からなり、コアは合わせて 90 万個です。ふつうはダイの間の切りしろ (スクライブライン) で切り離しますが、Cerebras は配線の上の層で 1 mm 未満の切りしろを渡り、2 次元の網をウェハー全体に広げています。</p>
+
+<p>コア 1 個は 48 kB の SRAM を持ち、上下左右の 4 方向と自分のコアにつながる 5 口のルーターを持ちます。白書によると、隣のコアまでのデータの移動は 1 クロックで済みます。WSE-3 の全体では、SRAM の帯域は 21 PB/s、網の帯域は 214 Pb/s です。白書は、行列積を行うとき、隠れ次元をウェハーの横方向に、バッチと系列の次元を縦方向に分けて、90 万個のコアを 1 つの大きな行列積の配列として使うと書いています。<b>これは、1 つの層の計算を多くのコアで分け合うテンソル並列を、ウェハーの中で行っていることにあたります。</b></p>
+
+<figure>
+<svg viewBox="0 0 880 420" width="100%" style="max-width:880px" role="img" aria-label="ウェハーの 84 個のダイと、ダイの中のコアの網。横に隠れ次元、縦にバッチと系列を分ける。外への口は縁にあり帯域の数値は未公開">
+<defs>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#8f2f2f"/></marker>
+<pattern id="hat" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#8f2f2f" stroke-width="1.5"/></pattern>
+</defs>
+<text x="230" y="22" font-size="13" font-weight="600" fill="#0f4a2e" text-anchor="middle">WSE-3 (ウェハー 1 枚 = チップ 1 個)</text>
+<circle cx="230" cy="215" r="185" fill="#f6faf7" stroke="#c9d9cf" stroke-width="1.5"/>
+<rect x="80" y="95" width="300" height="240" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="2"/>
+<g stroke="#9cc7ad" stroke-width="1">
+<line x1="105" y1="95" x2="105" y2="335"/><line x1="130" y1="95" x2="130" y2="335"/><line x1="155" y1="95" x2="155" y2="335"/><line x1="180" y1="95" x2="180" y2="335"/><line x1="205" y1="95" x2="205" y2="335"/><line x1="230" y1="95" x2="230" y2="335"/><line x1="255" y1="95" x2="255" y2="335"/><line x1="280" y1="95" x2="280" y2="335"/><line x1="305" y1="95" x2="305" y2="335"/><line x1="330" y1="95" x2="330" y2="335"/><line x1="355" y1="95" x2="355" y2="335"/>
+<line x1="80" y1="129" x2="380" y2="129"/><line x1="80" y1="163" x2="380" y2="163"/><line x1="80" y1="198" x2="380" y2="198"/><line x1="80" y1="232" x2="380" y2="232"/><line x1="80" y1="266" x2="380" y2="266"/><line x1="80" y1="301" x2="380" y2="301"/>
+</g>
+<rect x="255" y="163" width="25" height="35" fill="#fff" stroke="#0f4a2e" stroke-width="2"/>
+<path d="M280 170 L520 70" stroke="#3c5a4c" stroke-dasharray="4 3"/><path d="M280 198 L520 330" stroke="#3c5a4c" stroke-dasharray="4 3"/>
+<text x="230" y="352" font-size="11.5" fill="#3c5a4c" text-anchor="middle">ダイ 84 個 (図は 12 × 7)。切りしろを配線で渡る</text>
+<rect x="80" y="372" width="300" height="12" fill="url(#hat)" stroke="#8f2f2f"/>
+<text x="230" y="404" font-size="11.5" fill="#8f2f2f" text-anchor="middle">縁: ウェハーの外への口 (帯域の数値は未公開)</text>
+<path d="M90 82 L370 82" stroke="#3c5a4c" stroke-width="2" marker-end="url(#a1)"/>
+<text x="230" y="76" font-size="11.5" fill="#3c5a4c" text-anchor="middle">横: 隠れ次元を分ける</text>
+<path d="M66 105 L66 325" stroke="#3c5a4c" stroke-width="2" marker-end="url(#a1)"/>
+<text x="54" y="215" font-size="11.5" fill="#3c5a4c" text-anchor="middle" transform="rotate(-90 54 215)">縦: バッチと系列を分ける</text>
+
+<text x="690" y="58" font-size="13" font-weight="600" fill="#0f4a2e" text-anchor="middle">ダイの中: コアの 2 次元の網</text>
+<rect x="520" y="70" width="340" height="260" rx="6" fill="#fff" stroke="#1f7a4d" stroke-width="1.5"/>
+<g fill="#e8f4ec" stroke="#1f7a4d">
+<rect x="545" y="95" width="60" height="50" rx="4"/><rect x="660" y="95" width="60" height="50" rx="4"/><rect x="775" y="95" width="60" height="50" rx="4"/>
+<rect x="545" y="185" width="60" height="50" rx="4"/><rect x="660" y="185" width="60" height="50" rx="4"/><rect x="775" y="185" width="60" height="50" rx="4"/>
+</g>
+<g stroke="#1f7a4d" stroke-width="3">
+<line x1="605" y1="120" x2="660" y2="120"/><line x1="720" y1="120" x2="775" y2="120"/><line x1="605" y1="210" x2="660" y2="210"/><line x1="720" y1="210" x2="775" y2="210"/>
+<line x1="575" y1="145" x2="575" y2="185"/><line x1="690" y1="145" x2="690" y2="185"/><line x1="805" y1="145" x2="805" y2="185"/>
+<line x1="575" y1="235" x2="575" y2="262"/><line x1="690" y1="235" x2="690" y2="262"/><line x1="805" y1="235" x2="805" y2="262"/>
+</g>
+<text x="575" y="125" font-size="11.5" fill="#0f4a2e" text-anchor="middle">コア</text>
+<text x="632" y="170" font-size="11" fill="#0f4a2e" text-anchor="middle">1 クロック</text>
+<text x="690" y="285" font-size="11.5" fill="#3c5a4c" text-anchor="middle">コア 1 個に SRAM 48 kB。ルーターは 5 口 (上下左右と自分)</text>
+<text x="690" y="304" font-size="11.5" fill="#3c5a4c" text-anchor="middle">WSE-2 のクロックは 1.1 GHz = 1 クロック約 0.9 ns</text>
+<text x="690" y="360" font-size="12.5" font-weight="600" fill="#0f4a2e" text-anchor="middle">WSE-3 の全体</text>
+<text x="690" y="380" font-size="11.5" fill="#3c5a4c" text-anchor="middle">SRAM 44 GB ・ SRAM の帯域 21 PB/s ・ 網の帯域 214 Pb/s</text>
+</svg>
+<figcaption>ウェハーの中は、隣のコアへ 1 クロックで届く網が全面に広がっています。1 つの行列積を、横と縦に分けて全部のコアで計算します。外への口は縁にしかありません。図の数値は Cerebras の白書と WSE-3 の発表、1 クロックの時間は筆者の計算です。</figcaption>
+</figure>
+
+<p>筆者の計算では、コアが正方形に並ぶと仮定すると一辺は約 950 個です。1 クロック 0.91 ns でウェハーの端から端まで渡っても約 0.86 µs です。ウェハーの中では、<b>どこからどこへ送っても 1 µs 前後で届き、太さも外とは桁違い</b>です。</p>
+
+<h2>2. ウェハーの外: 1 回で約 2 µs、太さは公開されていない</h2>
+
+<p>ウェハーの外へ出る通信は、ウェハーの中とまったく別の世界です。Cerebras のブログ「How we deploy trillion parameter frontier models on Cerebras」(2026-10-22) によると、ウェハーの間で受け渡すのは活性化だけで、RDMA over Ethernet で 1 回あたり約 2 µs です。CS-4 の製品ページも、ウェハーの間の遅れを 2 µs まで縮めたと書いています。ウェハーの外への帯域の数値は、筆者が調べた範囲の Cerebras の公開資料には見つかりませんでした。SemiAnalysis は、Cerebras はウェハーの外への帯域が限られていると書いています。</p>
+
+<p>Trainium3SR は、チップ 1 個が小さい代わりに、チップの間の通信を段階に分けて用意しています。SemiAnalysis によると、同じトレイのチップどうしは網の形に直接つながり、sled の間は NeuronLink のスイッチ (PCIe Gen6) を通って 1 µs 未満、ラックの間は EFA を通って 3.6〜10 µs です。</p>
+
+<figure>
+<svg viewBox="0 0 880 330" width="100%" style="max-width:880px" role="img" aria-label="1 回の受け渡しにかかる時間を対数の軸に並べた図">
+<text x="440" y="20" font-size="13" font-weight="600" fill="#0f4a2e" text-anchor="middle">1 回の受け渡しにかかる時間 (対数の目盛り、右ほど遅い)</text>
+<g stroke="#d5e3da"><line x1="60" y1="40" x2="60" y2="280"/><line x1="190" y1="40" x2="190" y2="280"/><line x1="320" y1="40" x2="320" y2="280"/><line x1="450" y1="40" x2="450" y2="280"/><line x1="580" y1="40" x2="580" y2="280"/><line x1="710" y1="40" x2="710" y2="280"/><line x1="840" y1="40" x2="840" y2="280"/></g>
+<g font-size="11.5" fill="#3c5a4c" text-anchor="middle"><text x="60" y="298">0.1 ns</text><text x="190" y="298">1 ns</text><text x="320" y="298">10 ns</text><text x="450" y="298">100 ns</text><text x="580" y="298">1 µs</text><text x="710" y="298">10 µs</text><text x="840" y="298">100 µs</text></g>
+<text x="16" y="62" font-size="12.5" font-weight="600" fill="#0f4a2e">Cerebras</text>
+<circle cx="185" cy="85" r="7" fill="#1f7a4d"/><text x="200" y="89" font-size="11.5" fill="#0f4a2e">隣のコアへ 1 クロック (約 0.9 ns)</text>
+<rect x="185" y="105" width="386" height="10" fill="#e8f4ec" stroke="#1f7a4d"/><circle cx="571" cy="110" r="7" fill="#1f7a4d"/><text x="200" y="133" font-size="11.5" fill="#0f4a2e">ウェハーの端から端 (約 0.86 µs、筆者の計算)</text>
+<circle cx="619" cy="155" r="7" fill="#fff" stroke="#8f2f2f" stroke-width="3"/><text x="610" y="181" font-size="11.5" fill="#8f2f2f" text-anchor="end">ウェハーから隣のウェハーへ (約 2 µs、Cerebras)</text>
+<text x="16" y="210" font-size="12.5" font-weight="600" fill="#1d4e8f">Trainium3SR</text>
+<rect x="450" y="222" width="130" height="10" fill="#e6eef8" stroke="#1d4e8f"/><text x="445" y="231" font-size="11.5" fill="#1d4e8f" text-anchor="end">ラックの中の NeuronLink (1 µs 未満、下限は不明)</text>
+<rect x="652" y="248" width="58" height="12" fill="#fff" stroke="#8f2f2f" stroke-width="2" stroke-dasharray="4 2"/><text x="645" y="258" font-size="11.5" fill="#8f2f2f" text-anchor="end">ラックの間の EFA (3.6〜10 µs)</text>
+</svg>
+<figcaption>ウェハーの中の通信は、ナノ秒の世界で完結します。ウェハーの外へ出た瞬間に、マイクロ秒の世界へ跳びます。Trainium3SR のラックの中の受け渡しは、Cerebras のウェハーの間とほぼ同じ桁にあります。Trainium3SR の値は SemiAnalysis の記事の値です。</figcaption>
+</figure>
+
+<div class="note"><p style="margin:0"><b>読み方の注意。</b>この図は 1 回の遅れ (レイテンシ) だけを並べています。帯域 (1 秒に運べる量) は、ウェハーの外について公開の数値が無いので比べていません。</p></div>
+
+<h2>3. テンソル並列はどこで止まるか</h2>
+
+<p>テンソル並列は、1 つの層の行列を何個かに分けて、別々の計算の単位で同時に計算する方法です。分けた結果は、層の途中で全員の分を足し合わせて揃える必要があります。一般的な形 (Megatron 型) では、この揃え合いが 1 層あたり 2 回、出力の 1 トークンごとに起きます。パイプライン並列は、層のまとまりごとに受け持ちを分け、境目で活性化を隣へ渡す方法です。通信は境目の回数しか起きません。</p>
+
+<p>Cerebras のブログによると、Kimi K3 (約 3 兆パラメータ、4 ビットの重み) は 1 層あたり約 16 GB で、44 GB のウェハーに 1 層が丸ごと入ります。そのため、<b>重みは動かず、層をウェハーの間で分ける必要もなく、ウェハーの間を渡るのは活性化だけ</b>だとブログは書いています。SemiAnalysis によると、Trainium3SR はモデルをパイプラインとしてチップに割り当てたうえで、各段の層をテンソル並列で複数のチップに分けています。Amazon の例では、1 段は 4 チップのテンソル並列で、1 sled に 2 段が入ります。</p>
+
+<figure>
+<svg viewBox="0 0 880 380" width="100%" style="max-width:880px" role="img" aria-label="Cerebras はウェハーの中でテンソル並列、ウェハーの間でパイプライン。Trainium3SR は sled の中の 4 チップでテンソル並列、sled とラックの間でパイプライン">
+<defs><marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker>
+<pattern id="vs" width="6" height="6" patternUnits="userSpaceOnUse"><line x1="3" y1="0" x2="3" y2="6" stroke="#1d4e8f" stroke-width="1.5"/></pattern></defs>
+<text x="16" y="24" font-size="13" font-weight="600" fill="#0f4a2e">Cerebras: 1 枚 = 1 段</text>
+<g>
+<rect x="30" y="40" width="150" height="110" rx="10" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="2"/><text x="105" y="70" font-size="12.5" font-weight="600" fill="#0f4a2e" text-anchor="middle">ウェハー 1</text><text x="105" y="92" font-size="11.5" fill="#3c5a4c" text-anchor="middle">層 1 と 2</text><text x="105" y="112" font-size="11.5" fill="#1f7a4d" text-anchor="middle">テンソル並列は</text><text x="105" y="128" font-size="11.5" fill="#1f7a4d" text-anchor="middle">この中の 90 万コアで</text>
+<rect x="260" y="40" width="150" height="110" rx="10" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="2"/><text x="335" y="70" font-size="12.5" font-weight="600" fill="#0f4a2e" text-anchor="middle">ウェハー 2</text><text x="335" y="92" font-size="11.5" fill="#3c5a4c" text-anchor="middle">層 3 と 4</text><text x="335" y="112" font-size="11.5" fill="#1f7a4d" text-anchor="middle">重みも KV も</text><text x="335" y="128" font-size="11.5" fill="#1f7a4d" text-anchor="middle">この 44 GB に</text>
+<rect x="490" y="40" width="150" height="110" rx="10" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="2"/><text x="565" y="70" font-size="12.5" font-weight="600" fill="#0f4a2e" text-anchor="middle">ウェハー 3 …</text><text x="565" y="92" font-size="11.5" fill="#3c5a4c" text-anchor="middle">Kimi K3 で 59 枚</text>
+<path d="M180 95 L258 95" stroke="#3c5a4c" stroke-width="2" marker-end="url(#b1)"/><path d="M410 95 L488 95" stroke="#3c5a4c" stroke-width="2" marker-end="url(#b1)"/>
+<text x="219" y="85" font-size="11" fill="#3c5a4c" text-anchor="middle">活性化</text><text x="219" y="118" font-size="11" fill="#8f2f2f" text-anchor="middle">約 2 µs</text>
+<text x="449" y="85" font-size="11" fill="#3c5a4c" text-anchor="middle">活性化</text><text x="449" y="118" font-size="11" fill="#8f2f2f" text-anchor="middle">約 2 µs</text>
+<text x="660" y="80" font-size="11.5" fill="#3c5a4c">ウェハーの間は</text><text x="660" y="98" font-size="11.5" fill="#3c5a4c">パイプラインだけ。</text><text x="660" y="116" font-size="11.5" fill="#3c5a4c">1 層を 2 枚に</text><text x="660" y="134" font-size="11.5" fill="#3c5a4c">分けない</text>
+</g>
+<text x="16" y="194" font-size="13" font-weight="600" fill="#1d4e8f">Trainium3SR: 4 チップ = 1 段 (Amazon の例)</text>
+<g>
+<rect x="30" y="210" width="380" height="140" rx="10" fill="#fff" stroke="#1d4e8f" stroke-width="2"/><text x="40" y="230" font-size="12" font-weight="600" fill="#1d4e8f">sled 1 (チップ 8 個)</text>
+<rect x="45" y="242" width="165" height="96" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="127" y="260" font-size="11.5" fill="#1d4e8f" text-anchor="middle">段 1: 層 1 と 2</text>
+<rect x="55" y="270" width="32" height="28" fill="url(#vs)" stroke="#1d4e8f"/><rect x="92" y="270" width="32" height="28" fill="url(#vs)" stroke="#1d4e8f"/><rect x="129" y="270" width="32" height="28" fill="url(#vs)" stroke="#1d4e8f"/><rect x="166" y="270" width="32" height="28" fill="url(#vs)" stroke="#1d4e8f"/>
+<text x="127" y="318" font-size="11" fill="#1d4e8f" text-anchor="middle">4 チップでテンソル並列</text><text x="127" y="332" font-size="11" fill="#1d4e8f" text-anchor="middle">1 チップ SRAM 4 GB</text>
+<rect x="230" y="242" width="165" height="96" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="312" y="260" font-size="11.5" fill="#1d4e8f" text-anchor="middle">段 2: 層 3 と 4</text>
+<rect x="240" y="270" width="32" height="28" fill="url(#vs)" stroke="#1d4e8f"/><rect x="277" y="270" width="32" height="28" fill="url(#vs)" stroke="#1d4e8f"/><rect x="314" y="270" width="32" height="28" fill="url(#vs)" stroke="#1d4e8f"/><rect x="351" y="270" width="32" height="28" fill="url(#vs)" stroke="#1d4e8f"/>
+<path d="M210 290 L228 290" stroke="#3c5a4c" stroke-width="2" marker-end="url(#b1)"/>
+<rect x="490" y="210" width="150" height="140" rx="10" fill="#fff" stroke="#1d4e8f" stroke-width="2"/><text x="565" y="250" font-size="12" font-weight="600" fill="#1d4e8f" text-anchor="middle">sled 2 …</text><text x="565" y="272" font-size="11.5" fill="#3c5a4c" text-anchor="middle">段 3 と 4</text>
+<path d="M410 280 L488 280" stroke="#3c5a4c" stroke-width="2" marker-end="url(#b1)"/><text x="449" y="270" font-size="11" fill="#1d4e8f" text-anchor="middle">NeuronLink</text><text x="449" y="300" font-size="11" fill="#1d4e8f" text-anchor="middle">1 µs 未満</text>
+<text x="660" y="250" font-size="11.5" fill="#3c5a4c">ラックをまたぐ</text><text x="660" y="268" font-size="11.5" fill="#3c5a4c">境目だけ EFA</text><text x="660" y="286" font-size="11.5" fill="#8f2f2f">(3.6〜10 µs)</text><text x="660" y="312" font-size="11.5" fill="#3c5a4c">テンソル並列の幅は</text><text x="660" y="330" font-size="11.5" fill="#3c5a4c">置く量で選ぶ</text>
+</g>
+</svg>
+<figcaption>どちらも段をパイプラインでつなぐ点は同じです。違うのは、テンソル並列で揃え合う相手がどこにいるかです。Cerebras は揃え合いをウェハーの中に閉じ込め、Trainium3SR は sled の中の 4 チップに閉じ込めています。Cerebras の層の数と枚数は Cerebras のブログ、Trainium3SR の割り当ては SemiAnalysis が書く Amazon の例です。</figcaption>
+</figure>
+
+<h3>揃え合いを外に出すと、1 トークンの時間を食い尽くす</h3>
+
+<p>テンソル並列の揃え合いを遅い線に出すと、何が起きるかを筆者が計算しました。Ergo の 64 層で、1 層あたり 2 回揃える一般的な形と仮定すると、1 トークンあたりの揃え合いは 128 回です。Amazon が示した 1 秒に 2,200 トークンは、1 トークンあたり約 455 µs です。</p>
+
+<figure>
+<svg viewBox="0 0 880 250" width="100%" style="max-width:880px" role="img" aria-label="1 トークンの時間 455 µs と、揃え合い 128 回にかかる時間を同じ縮尺の棒で比べた図">
+<text x="440" y="20" font-size="13" font-weight="600" fill="#0f4a2e" text-anchor="middle">1 トークンあたりの時間 (同じ縮尺。1 µs = 1.3 px)</text>
+<g font-size="11.5" text-anchor="end">
+<text x="220" y="52" fill="#0f4a2e">1 トークンの時間 (2,200 トークン/秒)</text>
+<text x="220" y="92" fill="#8f2f2f">揃え合い 128 回 × EFA 3.6 µs</text>
+<text x="220" y="132" fill="#8f2f2f">揃え合い 128 回 × 2 µs</text>
+<text x="220" y="172" fill="#1d4e8f">揃え合い 128 回 × 1 µs</text>
+<text x="220" y="212" fill="#1f7a4d">パイプラインの境目 2 回 × 3.6 µs</text>
+</g>
+<rect x="230" y="38" width="591" height="20" fill="#e8f4ec" stroke="#1f7a4d"/><text x="826" y="53" font-size="11.5" fill="#0f4a2e">455 µs</text>
+<rect x="230" y="78" width="599" height="20" fill="#fbeceb" stroke="#8f2f2f" stroke-dasharray="5 3"/><text x="834" y="93" font-size="11.5" fill="#8f2f2f">461 µs</text>
+<rect x="230" y="118" width="333" height="20" fill="#fbeceb" stroke="#8f2f2f"/><text x="568" y="133" font-size="11.5" fill="#8f2f2f">256 µs</text>
+<rect x="230" y="158" width="166" height="20" fill="url(#vs)" stroke="#1d4e8f"/><text x="401" y="173" font-size="11.5" fill="#1d4e8f">128 µs 未満</text>
+<rect x="230" y="198" width="9" height="20" fill="#1f7a4d"/><text x="245" y="213" font-size="11.5" fill="#1f7a4d">約 7 µs</text>
+</svg>
+<figcaption>揃え合いをラックの間の EFA に出すと、それだけで 1 トークンの時間をすべて使います。約 2 µs の線でも半分以上を使います。パイプラインの境目だけなら、ほとんど目に見えません。すべて筆者の計算で、1 回の遅れだけを足し、計算や転送の時間は入れていません。</figcaption>
+</figure>
+
+<p>SemiAnalysis は、Cerebras がテンソル並列で 1 つの層を複数のウェハーに分けられない理由を、ウェハーの外への帯域が限られていることだと書いています。上の計算から、筆者は、decode では帯域だけでなく、1 トークンごとに 128 回起きる遅れも同じくらい効くと考えます。どちらにしても、<b>1 つの層は 1 枚に収める</b>という結論は同じです。</p>
+
+<h2>4. KV キャッシュはどこに置かれ、どう運ばれるか</h2>
+
+<h3>prefill から decode へ: どちらも別の機械から運ぶ</h3>
+
+<p>Cerebras のブログ「Cerebras launches disaggregated inference」(2026-11-17) によると、Cerebras は prefill を GPU に任せ、decode だけをウェハーで行う構成を本番で動かしています。KV キャッシュは、KV Portal というソフトウェアが RDMA で prefill の機械から decode の機械へ運びます。ブログは、この組み合わせで、同じ生成の速さのまま、1 メガワットあたりのトークンが CS-3 だけの構成の 5 倍になったと書いています。SemiAnalysis によると、Amazon と Cerebras は 2026 年 3 月に、Trainium が prefill を、ウェハーが decode を受け持ち、その間を EFA でつなぐ提携を発表しています。</p>
+
+<p>SemiAnalysis によると、Trainium3SR では、prefill の機械が KV キャッシュを層ごとに分け、その層を持つ sled の DDR5 のプールへ EFA で直接送ります (push)。Trainium3SR のチップは、手が空いたときにプールから SRAM へ取り込みます。</p>
+
+<p>運ぶ量は大きいです。前の記事の筆者の計算では、Ergo を文脈 14.2 万トークンで使うと、KV キャッシュは 1 人あたり約 9.3 GB です。これを 1 本の線で運ぶ時間を、筆者が計算しました。</p>
+
+<table>
+<tr><th>線の帯域 (仮定)</th><th>1 人分 9.3 GB を運ぶ時間</th><th>参考</th></tr>
+<tr><td class="n">50 GB/s (400 Gb/s)</td><td class="n">約 0.19 s</td><td>SemiAnalysis が書く Trainium3SR の 1 slice あたりの EFA は 400G</td></tr>
+<tr><td class="n">200 GB/s (1.6 Tb/s)</td><td class="n">約 47 ms</td><td>Trainium3SR の sled 1 台の Nitro v7 は 1.6 Tbps</td></tr>
+</table>
+
+<p>筆者は、この転送は重いものの、隠せると考えます。14.2 万トークンの prefill の計算そのものに時間がかかり、層ごとに分けて送れば、前の層を送っているあいだに次の層を計算できるからです。Trainium3SR が KV キャッシュを層ごとに分けて送るのは、この形に合っています。Cerebras の KV Portal が層ごとに送るかどうかは、ブログには書かれていません。</p>
+
+<h3>decode のあいだ: Cerebras は置きっぱなし、Trainium3SR は入れ替え</h3>
+
+<p>Cerebras のブログ (Kimi K3 の例) によると、full attention の層 (dense の層) は、すべてのトークンの K と V を持つので、1 枚のウェハーに 1 層だけ置き、残りの SRAM を KV キャッシュに使います。44 GB から 1 層の 16 GB を引いた 28 GB です。linear attention の層は、文脈の長さによらない小さな状態しか持たないので、1 枚に 2 層を置きます。Kimi K3 では、dense の 24 層に 24 枚、linear の 69 層に 35 枚、合わせて 59 枚です。ブログは、<b>KV キャッシュに割り当てた SRAM の量が、同時にさばける依頼の数の上限を決める</b>と書いています。SemiAnalysis も、Cerebras は作業中のデータに外の DRAM を使わないので、KV キャッシュもウェハーに収める必要があると書いています。</p>
+
+<p>Ergo を同じ考え方で置くと、筆者の計算では、global の層 1 層の重みは約 9.8 GB で、残りは約 34 GB です。文脈 14.2 万トークンの KV キャッシュは、global の層 1 層あたり 1 人約 555 MiB なので、1 枚に置けるのは約 58 人です。</p>
+
+<figure>
+<svg viewBox="0 0 880 330" width="100%" style="max-width:880px" role="img" aria-label="Cerebras は KV キャッシュをウェハーに置きっぱなし。Trainium3SR は DDR5 のプールから入れ替え、global の層は Trainium3 の HBM へ">
+<defs><marker id="c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker></defs>
+<text x="16" y="24" font-size="13" font-weight="600" fill="#0f4a2e">Cerebras</text>
+<rect x="30" y="40" width="150" height="70" rx="8" fill="#fff" stroke="#3c5a4c"/><text x="105" y="70" font-size="12" fill="#12241c" text-anchor="middle">prefill (GPU)</text><text x="105" y="90" font-size="11" fill="#3c5a4c" text-anchor="middle">vLLM や SGLang</text>
+<path d="M180 75 L298 75" stroke="#3c5a4c" stroke-width="2" marker-end="url(#c1)"/><text x="237" y="64" font-size="10.5" fill="#3c5a4c" text-anchor="middle">KV Portal (RDMA)</text>
+<rect x="300" y="35" width="330" height="80" rx="10" fill="#e8f4ec" stroke="#1f7a4d" stroke-width="2"/><text x="465" y="58" font-size="12.5" font-weight="600" fill="#0f4a2e" text-anchor="middle">ウェハー (dense の層 1 つ)</text>
+<rect x="315" y="68" width="110" height="34" fill="#cfe7d8" stroke="#1f7a4d"/><text x="370" y="90" font-size="11" fill="#0f4a2e" text-anchor="middle">重み 16 GB</text>
+<rect x="430" y="68" width="185" height="34" fill="#fff" stroke="#1f7a4d" stroke-width="2"/><text x="522" y="90" font-size="11" fill="#0f4a2e" text-anchor="middle">KV 28 GB (置きっぱなし)</text>
+<text x="650" y="62" font-size="11.5" fill="#8f2f2f">外に退かす場所が無い</text><text x="650" y="80" font-size="11.5" fill="#8f2f2f">→ 置ける人数で上限</text><text x="650" y="98" font-size="11.5" fill="#1f7a4d">入れ替えの待ちは無い</text>
+
+<text x="16" y="160" font-size="13" font-weight="600" fill="#1d4e8f">Trainium3SR (SemiAnalysis の説明)</text>
+<rect x="30" y="176" width="150" height="70" rx="8" fill="#fff" stroke="#3c5a4c"/><text x="105" y="206" font-size="12" fill="#12241c" text-anchor="middle">prefill</text><text x="105" y="226" font-size="11" fill="#3c5a4c" text-anchor="middle">Trainium3 など</text>
+<path d="M180 211 L278 211" stroke="#3c5a4c" stroke-width="2" marker-end="url(#c1)"/><text x="229" y="202" font-size="11" fill="#3c5a4c" text-anchor="middle">EFA で push</text>
+<rect x="280" y="176" width="150" height="70" rx="8" fill="#fdf3e2" stroke="#8a5a12" stroke-width="2" stroke-dasharray="6 3"/><text x="355" y="204" font-size="12" fill="#8a5a12" text-anchor="middle">sled の DDR5 のプール</text><text x="355" y="224" font-size="11" fill="#8a5a12" text-anchor="middle">2〜4 TB (推定)</text>
+<path d="M430 200 L498 200" stroke="#3c5a4c" stroke-width="2" marker-end="url(#c1)"/><path d="M498 222 L432 222" stroke="#3c5a4c" stroke-width="2" marker-end="url(#c1)"/><text x="465" y="192" font-size="11" fill="#3c5a4c" text-anchor="middle">取り込む</text><text x="465" y="238" font-size="11" fill="#3c5a4c" text-anchor="middle">退かす</text>
+<rect x="500" y="176" width="150" height="70" rx="8" fill="#e6eef8" stroke="#1d4e8f" stroke-width="2"/><text x="575" y="204" font-size="12" fill="#1d4e8f" text-anchor="middle">Trainium3SR の SRAM</text><text x="575" y="224" font-size="11" fill="#1d4e8f" text-anchor="middle">1 ms 程度で入れ替え</text>
+<path d="M575 246 L575 280" stroke="#3c5a4c" stroke-width="2" marker-end="url(#c1)"/>
+<rect x="470" y="282" width="210" height="40" rx="8" fill="#fff" stroke="#1d4e8f"/><text x="575" y="307" font-size="11.5" fill="#1d4e8f" text-anchor="middle">global の層は Trainium3 の HBM</text>
+<text x="690" y="200" font-size="11.5" fill="#3c5a4c">UltraEfficient では</text><text x="690" y="218" font-size="11.5" fill="#3c5a4c">長い KV キャッシュを</text><text x="690" y="236" font-size="11.5" fill="#3c5a4c">SRAM に持ち込まない</text>
+</svg>
+<figcaption>Cerebras は、KV キャッシュを一度ウェハーに置いたら、その依頼が終わるまで動かしません。Trainium3SR は、DDR5 のプールを待合室にして入れ替え、長い文脈の KV キャッシュは Trainium3 の HBM に置きます。どちらも、大きな KV キャッシュを何度も SRAM に運び込まない作りです。</figcaption>
+</figure>
+
+<p>大きな KV キャッシュを SRAM に何度も運び込むには、太い線が要ります。前の記事の筆者の計算では、Trainium3SR のチップ 1 個と DDR5 の間を PCIe Gen6 x8 の約 64 GB/s とすると、sliding window の層の 1 人分は約 8 µs で読み込めます。一方、文脈 14.2 万トークンの global の層 1 層分は約 2.3 ms かかります。SemiAnalysis が書く 1 ms 程度の入れ替えに収まるのは、小さな KV キャッシュだけです。筆者は、Trainium3SR が UltraEfficient のモードで global の層を Trainium3 に任せるのは、この太さの限界を避けるためだと読みます。</p>
+
+<h2>5. PCIe でテンソル並列はやりやすいのか</h2>
+
+<p>SemiAnalysis によると、Trainium3SR の sled には 3 種類の道があります。1 つ目は、同じトレイのチップどうしを網の形に直接つなぐ道です。2 つ目は、バックプレーンを通って NeuronLink のスイッチへ行き、ラックの中のほかの sled のチップにつながる道です。3 つ目は、Astera Labs の Scorpio という PCIe のスイッチを通って、DDR5 と EFA の NIC につながる道です。NeuronLink は、PCIe Gen6 の物理層の上で動きます。</p>
+
+<p>decode のテンソル並列で揃え合う量は小さいです。筆者の計算では、Ergo の隠れ次元 8192 を BF16 で持つと、1 トークン分の活性化は 16 KiB です。64 GB/s の線なら、1 トークン分を運ぶのは約 0.26 µs で、microbatch が 32 人分でも約 8 µs です。<b>decode では、量よりも 1 回ごとの遅れが効きます。</b>SemiAnalysis によると、ラックの中の受け渡しは 1 µs 未満です。</p>
+
+<p>そのため筆者は、PCIe がテンソル並列のために作られた線というより、Trainium3SR は「遅れが 1 µs 未満で済む範囲にテンソル並列を閉じ込める」使い方をしていると読みます。SemiAnalysis は、段を固定のパイプラインにするのにスイッチを置く理由を 2 つ挙げています。1 つ目は、チップや sled が壊れたときに迂回できることです。2 つ目は、1 つの層を 2 台以上の sled に分けるとき、どの 2 個のチップの間も少ない段数で太くつなげることです。SemiAnalysis によると、Amazon は「その段の層の重みと、処理中の全員の KV キャッシュが入る、いちばん狭いテンソル並列の幅」を選んでいます。</p>
+
+<div class="note"><p style="margin:0"><b>Cerebras との違い。</b>Trainium3SR では、テンソル並列の幅を広げると、置ける重みと KV キャッシュが増えます。Cerebras では、1 つの層を受け持つ SRAM はウェハー 1 枚の 44 GB で決まり、テンソル並列の幅を外へ広げて増やすことはできません。</p></div>
+
+<h2>6. ウェハーの全面で、クロックをどう揃えているか</h2>
+
+<p>Cerebras が公開している情報で分かるのは、次の 4 点です。WSE-3 のクロックの値は、筆者が調べた範囲の公開資料には見つかりませんでした。</p>
+
+<table>
+<tr><th>分かっていること</th><th>出どころ</th></tr>
+<tr><td>WSE-2 のコアは 1.1 GHz で動き、1 コアのピークの電力は 30 mW</td><td>Cerebras のブログ「Cerebras Architecture Deep Dive」(2023-05-22)</td></tr>
+<tr><td>ダイとダイの間は source-synchronous (データと一緒に、受け取りの合図となるクロックを送る方式) の並列の口でつながる</td><td>Cerebras の白書</td></tr>
+<tr><td>計算はデータの到着で始まる。コアは届いたデータを見て、実行する命令を引く</td><td>Cerebras の白書</td></tr>
+<tr><td>タイミングの設計では、ふつうの 3 シグマより広い、setup で最大 4 シグマ、hold で最大 7 シグマを目標にし、失うのはコアの能力の 1% 未満</td><td>Cerebras のブログ「How to Yield at Wafer Scale」(2026-11-10)</td></tr>
+</table>
+
+<p>筆者は、ここから次のように読みます。ダイの境目では、データにクロックを添えて送るので、ウェハー全体で 1 つのクロックの縁を厳密に揃える必要はありません。ウェハーは場所によってばらつきが大きいので、Cerebras はタイミングの余裕を広く取っています。Cerebras は、その代償をコアの能力の 1% 未満と書いています。クロックが特別に低いと言える資料はありません。1.1 GHz は、小さなコアを 90 万個並べ、その数で性能を出す設計の値です。</p>
+
+<h2>7. 最初の 4 つの見立てへの答え</h2>
+
+<table>
+<tr><th>見立て</th><th>答え</th><th>根拠</th></tr>
+<tr><td>prefill から decode へ KV キャッシュを丸ごと運ぶのは重い。チップをまたぐテンソル並列は効率が悪いのでは</td><td class="y">運ぶのは重いが、Cerebras も Trainium3SR も prefill を別の機械に任せて運んでいる。テンソル並列は、Cerebras ではウェハーの中だけ、Trainium3SR では sled の中だけに閉じ込めている</td><td>4 節、3 節</td></tr>
+<tr><td>ウェハースケールではクロックの扱いが難しく、周波数が低いのでは</td><td>ばらつきに備えて余裕を広く取っているのは確か。ただし WSE-3 の周波数は公開されておらず、低いと言える資料は無い。WSE-2 は 1.1 GHz</td><td>6 節</td></tr>
+<tr><td>KV キャッシュは一度置いたら置きっぱなし。大きな KV キャッシュを SRAM に載せにいくには太い線が要る</td><td class="y">Cerebras は、そのとおり置きっぱなしで、置ける量が同時の依頼の数の上限になる。Trainium3SR は小さい KV キャッシュだけを入れ替え、長い文脈の KV キャッシュは Trainium3 の HBM に置く</td><td>4 節</td></tr>
+<tr><td>PCIe を使うことで、テンソル並列がやりやすくなっているのか</td><td>PCIe はテンソル並列のための線ではない。decode の揃え合いは量が小さいので、遅れが 1 µs 未満で済むラックの中に閉じ込めれば成り立つ。スイッチは迂回と、層を sled の間で分けるために置かれている</td><td>5 節</td></tr>
+</table>
+
+<div class="lead">
+<p style="margin:0"><b>まとめ。</b>ウェハーの中は、隣のコアへ 1 クロックで届く網が全面に広がっています。ところが外へ出ると、1 回に約 2 µs かかります。そのため Cerebras は、テンソル並列をウェハーの中に閉じ込め、1 つの層とその KV キャッシュを 1 枚の 44 GB に収め、ウェハーの間はパイプラインでつなぎます。Trainium3SR は、1 µs 未満でつながる sled の中の 4 チップにテンソル並列を閉じ込め、置く量はテンソル並列の幅で調整し、KV キャッシュは DDR5 と HBM に逃がします。<b>どちらの設計も、揃え合いの通信を速い範囲に閉じ込める、という同じ原則に従っています。</b></p>
+</div>
+
+<p class="foot">
+<b>出どころ</b><br>
+Cerebras: <a href="https://cdn.sanity.io/files/e4qjo92p/production/2d7fa58e3b820715664bcf42097e86c05070c161.pdf">The Cerebras Wafer-Scale Architecture for Deep Learning (白書、Sean Lie)</a>、<a href="https://www.cerebras.ai/press-release/cerebras-announces-third-generation-wafer-scale-engine">WSE-3 の発表</a>、<a href="https://www.cerebras.ai/blog/how-we-deploy-trillion-parameter-frontier-models-on-cerebras">How we deploy trillion parameter frontier models on Cerebras (2026-10-22)</a>、<a href="https://www.cerebras.ai/blog/cerebras-launches-disaggregated-inference">Cerebras launches disaggregated inference (2026-11-17)</a>、<a href="https://www.cerebras.ai/blog/how-to-yield-at-wafer-scale">How to Yield at Wafer Scale (2026-11-10)</a>、<a href="https://www.cerebras.ai/blog/cerebras-architecture-deep-dive-first-look-inside-the-hw-sw-co-design-for-deep-learning">Cerebras Architecture Deep Dive (2023-05-22)</a>、<a href="https://www.cerebras.ai/system">CS-4 の製品ページ</a><br>
+SemiAnalysis: <a href="https://newsletter.semianalysis.com/p/the-everything-store-now-sells-annapurna">The Everything Store Now Sells Annapurna Silicon (2026-12-04)</a>。内容は <a href="trn-refs-trn3sr-ergo.html#semi-annapurna">参考資料のページの読み取りノート</a> にもあります。<br>
+Amazon: <a href="https://www.aboutamazon.com/news/aws/aws-trainium3sr-ai-inference-chip">Trainium3SR の発表 (2026-12-01)</a> の 1 秒 2,200 トークン。<br>
+筆者の計算: Ergo の値 (64 層、1 層の重み約 9.8 GB、文脈 14.2 万トークンで 1 人約 9.3 GB) は Zenn の記事「Trainium3SR と Ergo の協調設計を読む」の計算です。<br>
+<b>確かめられなかったこと</b>: WSE-3 のクロックの値、CS-3 と CS-4 のウェハーの外への帯域、Cerebras の KV Portal が層ごとに送るかどうか、Kimi K3 の例の 1 依頼あたりの KV キャッシュの大きさ (ブログでは式が画像で、本文から読み取れない)。
+</p>
+
+</div>
+<script>
+/* Every code block gets a copy button that copies the text exactly as shown. */
+document.querySelectorAll('pre').forEach(function (pre) {
+  var b = document.createElement('button');
+  b.className = 'copy'; b.type = 'button'; b.textContent = 'コピー';
+  var text = (pre.querySelector('code') || pre).textContent;
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(text).then(function () {
+      b.textContent = 'コピーしました'; setTimeout(function () { b.textContent = 'コピー'; }, 1500);
+    });
+  });
+  pre.appendChild(b);
+});
+</script>
+</body>
+</html>
