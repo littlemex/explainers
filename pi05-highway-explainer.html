@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>pi0.5 のしくみ (高速道路で見る)</title>
+<style>
+  html,body{margin:0;background:#101c16;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+  .wrap{max-width:1800px;margin:0 auto}
+  svg{display:block;width:100%;height:auto}
+  @media (prefers-reduced-motion: reduce){.moving{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<svg id="fig" viewBox="0 0 1800 1292" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="pi0.5 の構造を高速道路にたとえた図">
+  <defs>
+    <radialGradient id="bgGrad" cx="45%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#1b2f25"/><stop offset="1" stop-color="#0e1913"/>
+    </radialGradient>
+    <linearGradient id="asphalt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#363a40"/><stop offset="1" stop-color="#2a2d31"/>
+    </linearGradient>
+    <linearGradient id="fadeR" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#16271e" stop-opacity="0"/><stop offset="1" stop-color="#16271e" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9ad1ff" stop-opacity="0.15"/><stop offset="0.5" stop-color="#e6f4ff" stop-opacity="0.75"/><stop offset="1" stop-color="#9ad1ff" stop-opacity="0.15"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity="0.45"/></filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <pattern id="stripe" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="16" height="16" fill="#f4f6f8"/><rect width="8" height="16" fill="#D55E00"/>
+    </pattern>
+    <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ffffff"/></marker>
+  </defs>
+  <rect width="1800" height="1292" fill="url(#bgGrad)"/>
+  <g id="bg"></g><g id="roads"></g><g id="mid"></g><g id="fg"></g><g id="moving" class="moving"></g>
+</svg>
+<p style="margin:8px 16px 16px;font-size:14px"><a href="./ml-basics-index.html" style="color:#cfe6d6">← ML 基礎シリーズへ戻る</a></p>
+</div>
+<script>
+var NS="http://www.w3.org/2000/svg";
+function $(id){return document.getElementById(id);}
+function E(p,n,a,t){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;(typeof p==="string"?$(p):p).appendChild(e);return e;}
+function G(p,a){return E(p,"g",a||{});}
+function tip(g,s){E(g,"title",{},s);return g;}
+function txt(p,x,y,s,size,extra){var a={x:x,y:y,"font-size":size||18,fill:"#ffffff","font-weight":700};for(var k in extra)a[k]=extra[k];return E(p,"text",a,s);}
+function plate(p,x,y,s,size,opt){opt=opt||{};var w=opt.w||(s.length*size*0.92+28),h=size+18;var g=G(p,{filter:"url(#shadow)"});
+  E(g,"rect",{x:x,y:y,width:w,height:h,rx:7,fill:opt.fill||"#0b6e3f",stroke:"#ffffff","stroke-width":2.5});
+  txt(g,x+14,y+h/2+size*0.36,s,size,{fill:opt.color||"#ffffff"});return g;}
+var COL={"画":"#56B4E9","文":"#F4F6F8","姿":"#009E73","動":"#E69F00",Q:"#F0E442",V:"#C8925A",stop:"#D55E00"};
+var OUT="#111";
+
+// ---------- vehicles: one token each. Side view facing right, ground at y = 0 ----------
+function roundel(g,x,y,k,r){E(g,"circle",{cx:x,cy:y,r:r||12,fill:"#ffffff",stroke:"#2a2f36","stroke-width":1.4});
+  E(g,"text",{x:x,y:y+(r||12)*0.45,"font-size":(r||12)*1.3,"text-anchor":"middle","font-weight":700,fill:OUT},k);}
+function wheel(g,x,y,r,hub){E(g,"circle",{cx:x,cy:y,r:r,fill:"#1a1a1a",stroke:OUT,"stroke-width":2});if(hub!==false)E(g,"circle",{cx:x,cy:y,r:r*0.4,fill:"#b9c0c8"});}
+var DARK={"画":"#235f80","文":"#6b7480","姿":"#00563f","動":"#8a5a00"};
+function vehicle(p,kind,x,y,s,opt){opt=opt||{};var g=G(p,{transform:"translate("+x+" "+y+") scale("+(s||1)+")"});
+  var body=G(g,{opacity:opt.ghost?0.45:1});
+  var c=COL[kind],k=DARK[kind],sw=1.6,dash=opt.ghost?"5 3":"";
+  function hub(x0,y0,r){E(body,"circle",{cx:x0,cy:y0,r:r,fill:"#111"});E(body,"circle",{cx:x0,cy:y0,r:r*0.42,fill:"#9aa0a6"});}
+  function spoked(x0,y0,r){E(body,"circle",{cx:x0,cy:y0,r:r,fill:"none",stroke:"#111","stroke-width":2.6});E(body,"circle",{cx:x0,cy:y0,r:1.8,fill:"#9aa0a6"});
+    E(body,"path",{d:"M"+(x0-r)+" "+y0+" h"+2*r+" M"+x0+" "+(y0-r)+" v"+2*r,stroke:"#555","stroke-width":0.8});}
+  E(body,"ellipse",{cx:2,cy:-1,rx:kind==="動"?48:34,ry:3.2,fill:"#000",opacity:0.35});
+  if(kind==="画"){ // compact car, roof sign carries the letter
+    E(body,"path",{d:"M-34 -8 Q-34 -18 -24 -19 L-15 -20 L-7 -31 Q-5 -33 -1 -33 L13 -33 Q17 -33 19 -30 L26 -20 L31 -19 Q37 -18 37 -10 L37 -6 Q37 -4 35 -4 L-32 -4 Q-34 -4 -34 -6 Z",fill:c,stroke:k,"stroke-width":sw,"stroke-dasharray":dash});
+    E(body,"path",{d:"M-5 -31 L15 -31",stroke:"#b9e3f9","stroke-width":2,"stroke-linecap":"round"});
+    E(body,"path",{d:"M-12 -21 L-5 -29.5 L3 -29.5 L3 -21 Z M7 -21 L7 -29.5 L14 -29.5 L20 -21 Z",fill:"#12303f"});
+    E(body,"path",{d:"M-9 -22 L-4 -28",stroke:"#ffffff","stroke-width":1,opacity:0.5});
+    E(body,"path",{d:"M-30 -12 L33 -12",stroke:k,"stroke-width":0.8,opacity:0.6});
+    E(body,"circle",{cx:35,cy:-13,r:2.2,fill:"#fff6c2"});E(body,"rect",{x:-34.5,y:-15,width:2.5,height:4,fill:COL.stop});
+    hub(-19,-4,7);hub(22,-4,7);E(body,"rect",{x:-2,y:-38,width:6,height:5,fill:"#d7dde3"});roundel(body,1,-48,kind,11);
+  }else if(kind==="動"){ // truck: box with the letter on its side, cab in front
+    E(body,"rect",{x:-46,y:-40,width:60,height:33,rx:3,fill:c,stroke:k,"stroke-width":sw,"stroke-dasharray":dash});
+    E(body,"path",{d:"M-44 -38.5 L12 -38.5",stroke:"#f7c75a","stroke-width":1.6});
+    E(body,"path",{d:"M-30 -38 v29 M-2 -38 v29",stroke:k,"stroke-width":0.8,opacity:0.5});
+    E(body,"path",{d:"M16 -30 L33 -30 Q36 -30 38 -27 L45 -17 L45 -8 Q45 -6 43 -6 L16 -6 Z",fill:c,stroke:k,"stroke-width":sw,"stroke-dasharray":dash});
+    E(body,"path",{d:"M21 -27 L32 -27 L39 -18 L21 -18 Z",fill:"#12303f"});E(body,"path",{d:"M24 -26 L29 -19",stroke:"#ffffff","stroke-width":1,opacity:0.5});
+    E(body,"rect",{x:-46,y:-8,width:91,height:3,fill:"#3a3f45"});
+    E(body,"circle",{cx:44,cy:-12,r:2.2,fill:"#fff6c2"});E(body,"rect",{x:-47.5,y:-16,width:2.5,height:5,fill:COL.stop});
+    hub(-34,-5,7);hub(-19,-5,7);hub(31,-5,7);roundel(body,-16,-23,kind,11);
+  }else if(kind==="文"){ // courier motorbike: top box behind the rider carries the letter
+    spoked(-17,-9,9);spoked(19,-9,9);
+    E(body,"path",{d:"M-17 -9 L-6 -20 L10 -20 L19 -9",fill:"none",stroke:"#3a3f45","stroke-width":3});
+    E(body,"path",{d:"M-10 -22 Q0 -30 16 -24 L14 -17 L-8 -17 Z",fill:c,stroke:k,"stroke-width":sw,"stroke-dasharray":dash});
+    E(body,"path",{d:"M14 -24 L22 -30",stroke:"#3a3f45","stroke-width":3,"stroke-linecap":"round"});E(body,"circle",{cx:23,cy:-26,r:2,fill:"#fff6c2"});
+    E(body,"path",{d:"M-2 -24 L3 -40 L12 -40 L18 -31",fill:"none",stroke:"#2a2f36","stroke-width":5,"stroke-linecap":"round","stroke-linejoin":"round"});
+    E(body,"circle",{cx:6,cy:-47,r:6.5,fill:"#2a2f36"});E(body,"path",{d:"M6 -50 a6 6 0 0 1 6 4",stroke:"#9aa0a6","stroke-width":1.5,fill:"none"});
+    E(body,"rect",{x:-36,y:-44,width:24,height:22,rx:3,fill:"#f4f6f8",stroke:"#6b7480","stroke-width":1.5});roundel(body,-24,-33,kind,9);
+  }else{ // bicycle: front basket carries the letter
+    spoked(-16,-11,11);spoked(18,-11,11);
+    E(body,"path",{d:"M-16 -11 L-3 -11 L11 -27 L-6 -27 Z M-3 -11 L-8 -31 M11 -27 L18 -11 M11 -27 L9 -33 L14 -34",fill:"none",stroke:c,"stroke-width":3,"stroke-linejoin":"round","stroke-linecap":"round","stroke-dasharray":dash});
+    E(body,"path",{d:"M-11 -32 L-4 -32",stroke:"#2a2f36","stroke-width":3,"stroke-linecap":"round"});
+    E(body,"path",{d:"M-7 -33 L1 -47 L11 -35",fill:"none",stroke:"#2a2f36","stroke-width":5,"stroke-linecap":"round","stroke-linejoin":"round"});
+    E(body,"circle",{cx:2,cy:-53,r:6,fill:"#2a2f36"});
+    E(body,"path",{d:"M13 -36 L31 -36 L29 -26 L15 -26 Z",fill:"#7a5a3a",stroke:"#3a2a1a","stroke-width":1});roundel(body,22,-45,kind,10);
+  }
+  if(opt.flip){body.setAttribute("transform","scale(-1 1)");Array.prototype.forEach.call(body.querySelectorAll("text"),function(t){t.setAttribute("style","transform-box:fill-box;transform-origin:center");t.setAttribute("transform","scale(-1 1)");});}
+  return g;}
+
+// ---------- K (pennant with a 3-bar fingerprint), V (parcel), Q (cone) ----------
+function pennant(p,x,y,bars,s){s=s||1;var g=G(p,{transform:"translate("+x+" "+y+") scale("+s+")"});
+  E(g,"path",{d:"M-16 -14 L16 -14 L16 8 L0 18 L-16 8 Z",fill:"#ffffff",stroke:OUT,"stroke-width":2});
+  bars.forEach(function(b,i){E(g,"rect",{x:-11+i*8,y:6-b*5,width:6,height:b*5,fill:"#2a2f36"});});return g;}
+function parcel(p,x,y,s,stripes){s=s||1;var g=G(p,{transform:"translate("+x+" "+y+") scale("+s+")",filter:"url(#shadow)"});
+  E(g,"path",{d:"M-14 -6 L0 -13 L14 -6 L0 1 Z",fill:"#dcae7a",stroke:OUT,"stroke-width":1.5});
+  E(g,"path",{d:"M-14 -6 L0 1 L0 16 L-14 9 Z",fill:COL.V,stroke:OUT,"stroke-width":1.5});
+  E(g,"path",{d:"M14 -6 L0 1 L0 16 L14 9 Z",fill:"#a9743f",stroke:OUT,"stroke-width":1.5});
+  if(stripes){var acc=0;stripes.forEach(function(st){E(g,"rect",{x:-14+acc*28,y:18,width:st[1]*28,height:6,fill:st[0],stroke:OUT,"stroke-width":0.8});acc+=st[1];});}
+  return g;}
+function lens(p,x,y,s){s=s||1;var g=G(p,{transform:"translate("+x+" "+y+") scale("+s+")"});
+  E(g,"line",{x1:9,y1:9,x2:19,y2:19,stroke:COL.Q,"stroke-width":6,"stroke-linecap":"round"});
+  E(g,"circle",{cx:0,cy:0,r:13,fill:"#1d232b",stroke:COL.Q,"stroke-width":4});return g;}
+function dial(p,x,y,r,filled,label){var g=G(p,{});E(g,"circle",{cx:x,cy:y,r:r,fill:"#1d232b",stroke:"#ffffff","stroke-width":2});
+  for(var i=0;i<10;i++){var a0=(-90+i*36+3)*Math.PI/180,a1=(-90+(i+1)*36-3)*Math.PI/180,ri=r*0.55,ro=r*0.9;
+    E(g,"path",{d:"M"+(x+ri*Math.cos(a0))+" "+(y+ri*Math.sin(a0))+" L"+(x+ro*Math.cos(a0))+" "+(y+ro*Math.sin(a0))+" A"+ro+" "+ro+" 0 0 1 "+(x+ro*Math.cos(a1))+" "+(y+ro*Math.sin(a1))+" L"+(x+ri*Math.cos(a1))+" "+(y+ri*Math.sin(a1))+" A"+ri+" "+ri+" 0 0 0 "+(x+ri*Math.cos(a0))+" "+(y+ri*Math.sin(a0))+" Z",fill:i<filled?COL["動"]:"#3a424e",stroke:OUT,"stroke-width":0.8});}
+  if(label)E(g,"text",{x:x,y:y+r*0.2,"font-size":r*0.42,"text-anchor":"middle","font-weight":700,fill:"#ffffff"},label);return g;}
+
+// ===== header =====
+txt("fg",28,56,"pi0.5 のしくみ",34);
+var lg=G("fg",{});E(lg,"rect",{x:330,y:10,width:1450,height:54,rx:12,fill:"#0c1611",stroke:"#3f5a4a","stroke-width":1.5});
+pennant(lg,362,38,[3,1,2],0.75);txt(lg,384,44,"K 見出しの札",16,{fill:"#e8f1ea"});
+parcel(lg,536,36,0.75);txt(lg,556,44,"V 中身の荷物",16,{fill:"#e8f1ea"});
+lens(lg,706,36,0.65);txt(lg,726,44,"Q 探している模様",16,{fill:"#e8f1ea"});
+E(lg,"line",{x1:900,y1:20,x2:900,y2:54,stroke:"#3f5a4a","stroke-width":1.5});
+[["画",950,"画像の小片 ×512"],["文",1160,"指示の語"],["姿",1310,"姿勢"],["動",1450,"動作 ×50"]].forEach(function(v){vehicle(lg,v[0],v[1],58,0.55);txt(lg,v[1]+(v[0]==="動"?30:26),44,v[2],16,{fill:"#e8f1ea"});});
+var lg2=lg;
+tip(lg,"車 1 台 = トークン 1 つ。画像は 1 枚 256 小片 × カメラ 2 台、動作は先の 50 ステップぶん");
+
+// ===== roads (top: 2048 wide, 4 lanes / bottom: 1024 wide, 2 lanes) =====
+var TOP={y0:200,y1:360,x0:200,x1:1560},BOT={y0:760,y1:840,x0:200,x1:1560};
+function road(r,lanes){E("bg","rect",{x:r.x0,y:r.y1,width:r.x1-r.x0,height:6,fill:"#000",opacity:0.35});
+  E("roads","rect",{x:r.x0,y:r.y0-3,width:r.x1-r.x0,height:r.y1-r.y0+6,fill:"#5a6068"});
+  E("roads","rect",{x:r.x0,y:r.y0,width:r.x1-r.x0,height:r.y1-r.y0,fill:"url(#asphalt)"});
+  E("roads","line",{x1:r.x0,y1:r.y0+5,x2:r.x1,y2:r.y0+5,stroke:"#e8e8e8","stroke-width":2});
+  E("roads","line",{x1:r.x0,y1:r.y1-5,x2:r.x1,y2:r.y1-5,stroke:"#e8e8e8","stroke-width":2});
+  for(var i=1;i<lanes;i++){var yy=r.y0+(r.y1-r.y0)*i/lanes;E("mid","line",{x1:r.x0,y1:yy,x2:r.x1,y2:yy,stroke:"#e8edf2","stroke-width":1.8,"stroke-dasharray":"16 14",opacity:0.6});}}
+road(TOP,4);road(BOT,2);
+function ramp(d,w){w=w||34;E("bg","path",{d:d,fill:"none",stroke:"#000","stroke-width":w+6,opacity:0.3,transform:"translate(0 4)"});
+  E("roads","path",{d:d,fill:"none",stroke:"#5a6068","stroke-width":w+6});
+  E("roads","path",{d:d,fill:"none",stroke:"#d9dde2","stroke-width":w-4});
+  E("roads","path",{d:d,fill:"none",stroke:"#30353b","stroke-width":w-7});}
+plate("fg",200,150,"見る道  PaliGemma  幅 2048",20);
+plate("fg",262,862,"動かす道  action expert  幅 1024",20);
+
+// ===== inputs =====
+function camera(p,x,y){var g=G(p,{filter:"url(#shadow)"});E(g,"rect",{x:x-22,y:y-14,width:44,height:28,rx:5,fill:"#d7dde3",stroke:OUT,"stroke-width":2});
+  E(g,"circle",{cx:x,cy:y,r:9,fill:"#1d232b",stroke:COL["画"],"stroke-width":3});E(g,"rect",{x:x-8,y:y-20,width:14,height:6,fill:"#d7dde3",stroke:OUT});return g;}
+var inp=G("fg",{});
+camera(inp,48,220);camera(inp,104,220);
+E(inp,"path",{d:"M28 262 h80 a8 8 0 0 1 8 8 v22 a8 8 0 0 1 -8 8 h-52 l-12 12 v-12 h-16 a8 8 0 0 1 -8 -8 v-22 a8 8 0 0 1 8 -8 z",fill:"#ffffff",stroke:OUT,"stroke-width":2});
+E(inp,"text",{x:70,y:288,"font-size":15,"text-anchor":"middle",fill:OUT,"font-weight":700},"バターを…");
+// robot arm pictogram (state)
+E(inp,"path",{d:"M30 352 h40 M50 352 L50 332 L78 316 L98 326",fill:"none",stroke:"#d7dde3","stroke-width":7,"stroke-linecap":"round","stroke-linejoin":"round"});
+E(inp,"circle",{cx:50,cy:332,r:5,fill:COL["姿"]});E(inp,"circle",{cx:78,cy:316,r:5,fill:COL["姿"]});
+[236,276,356].forEach(function(y){E(inp,"path",{d:"M140 "+(y-10)+" L196 "+(y-10),stroke:"#ffffff","stroke-width":3,"marker-end":"url(#ah)"});});
+tip(inp,"入口: カメラ画像 2 台、指示の文、ロボットの姿勢 (数を区切りに丸めて文字にする)");
+// noise start
+var nz=G("fg",{});E(nz,"rect",{x:24,y:762,width:150,height:76,rx:8,fill:"#0c1611",stroke:"#ffffff","stroke-width":2});
+var sd=11;for(var i=0;i<60;i++){sd=(sd*16807)%2147483647;var a=sd%140,b=(sd>>8)%64;E(nz,"rect",{x:30+a,y:768+b,width:4,height:4,fill:i%3?"#8e99a6":COL["動"]});}
+txt(nz,60,858,"雑音",18);E(nz,"path",{d:"M176 800 L196 800",stroke:"#ffffff","stroke-width":3,"marker-end":"url(#ah)"});
+tip(nz,"出発点: でたらめな数 (50 ステップ × 7 個)");
+
+// ===== layer frames =====
+E("bg","rect",{x:226,y:118,width:1010,height:812,rx:16,fill:"rgba(255,255,255,0.04)",stroke:"rgba(255,255,255,0.08)","stroke-width":1});
+txt("fg",660,146,"第 1 層",20,{fill:"#cfe6d6"});
+E("bg","rect",{x:1252,y:118,width:300,height:812,rx:16,fill:"rgba(255,255,255,0.04)",stroke:"rgba(255,255,255,0.08)","stroke-width":1});
+txt("fg",1330,146,"第 2〜18 層",20,{fill:"#cfe6d6"});
+
+// ===== merge gate: lanes narrow and pass straight; the side road joins at a shallow angle =====
+function gate(r,x,side,small){var s=small?0.55:1,dep=10*s,len=60*s,yE=side==="bottom"?r.y1:r.y0,dir=side==="bottom"?-1:1;
+  var g=G("mid",{});
+  // the opposite edge narrows a little (taper)
+  var yO=side==="bottom"?r.y0:r.y1,od=side==="bottom"?1:-1;
+  E(g,"path",{d:"M"+(x-len)+" "+yO+" L"+(x-len/3)+" "+(yO+od*dep)+" L"+(x+len/3)+" "+(yO+od*dep)+" L"+(x+len)+" "+yO+" Z",fill:"#5a6068",stroke:"#2a2f36","stroke-width":1});
+  // zipper chevrons where the side road joins
+  for(var i=0;i<3;i++){var cx=x-30*s+i*22*s,cy=yE+dir*7*s;E(g,"path",{d:"M"+(cx-6*s)+" "+(cy-dir*5*s)+" L"+cx+" "+cy+" L"+(cx-6*s)+" "+(cy+dir*5*s),fill:"none",stroke:"#ffffff","stroke-width":2.5});}
+  // portal gantry with a shadow across the lanes
+  E(g,"rect",{x:x-3,y:r.y0-10,width:6,height:r.y1-r.y0+20,fill:"#000",opacity:0.3,transform:"translate(7 5)"});
+  E(g,"rect",{x:x-3,y:r.y0-10,width:6,height:r.y1-r.y0+20,fill:"#8a9099"});E(g,"line",{x1:x-2,y1:r.y0-10,x2:x-2,y2:r.y1+10,stroke:"#c9ced4","stroke-width":1});
+  [r.y0-10,r.y1+4].forEach(function(py){E(g,"rect",{x:x-5,y:py,width:10,height:6,rx:1,fill:"#5d636b",stroke:"#2a2f36","stroke-width":1});});
+  // merge sign: yellow diamond with a merging-arrow pictogram
+  var sy=side==="bottom"?r.y0-34*s:r.y1+34*s;var dg=G("fg",{transform:"translate("+x+" "+sy+") scale("+s+")",filter:"url(#shadow)"});
+  E(dg,"rect",{x:-17,y:-17,width:34,height:34,fill:"#f4f6f8",stroke:"#2a2f36","stroke-width":2,transform:"rotate(45) scale(0.8)"});
+  E(dg,"path",{d:"M-3 11 L-3 -10 M-3 -10 L-7 -5 M-3 -10 L1 -5 M7 10 Q7 0 -3 -3",fill:"none",stroke:"#2a2f36","stroke-width":2.6,"stroke-linecap":"round"});
+  tip(dg,"合流 = 足す。本線の値はそのまま通り、横道の結果が足される (上書きしない)");return g;}
+
+// ===== layer 1 exits =====
+// top road, exit 1 (attention) goes down to the depot roof; exit 2 (MLP) goes up to the garage
+ramp("M300 360 C318 392 352 404 400 404 L800 404 C850 404 880 386 905 360");
+gate(TOP,905,"bottom");
+ramp("M950 200 C962 170 990 150 1020 150 L1140 150 C1170 150 1186 170 1200 200");
+gate(TOP,1200,"top");
+// bottom road, exit 1 goes up to the depot window; exit 2 goes down to the garage
+ramp("M540 760 C560 730 590 716 630 716 L800 716 C850 716 880 736 905 760",30);
+gate(BOT,905,"top");
+ramp("M950 840 C962 858 985 866 1015 866 L1145 866 C1172 866 1188 858 1200 840",30);
+gate(BOT,1200,"bottom");
+// height-bar arch = RMSNorm before each exit (bottom road arches carry the t dial = adaRMS)
+function arch(x,y,t){var g=G("fg",{filter:"url(#shadow)"});E(g,"path",{d:"M"+(x-20)+" "+(y+12)+" L"+(x-20)+" "+(y-14)+" L"+(x+20)+" "+(y-14)+" L"+(x+20)+" "+(y+12),fill:"none",stroke:"#d7dde3","stroke-width":4});
+  E(g,"rect",{x:x-20,y:y-18,width:40,height:8,fill:"url(#stripe)",stroke:OUT});if(t)dial(g,x+34,y-14,15,3,"t");
+  tip(g,t?"正規化 (RMSNorm)。動かす道では、今何周目か (t) で強さを変える (adaRMS)":"正規化 (RMSNorm)");return g;}
+arch(330,388);arch(985,166);arch(575,732,true);arch(985,860);
+// garages for exit 2 (MLP) with a half-raised barrier arm = GeGLU gate
+function garage(x,y,up){var g=G("fg",{filter:"url(#shadow)"});var h=40,yy=up?y-h:y;
+  E(g,"path",{d:"M"+x+" "+yy+" l12 -10 h140 l-12 10 z",fill:"#5b6573",stroke:OUT,"stroke-width":1.5});
+  E(g,"rect",{x:x,y:yy,width:140,height:h,fill:"#46505c",stroke:OUT,"stroke-width":1.5});
+  E(g,"path",{d:"M"+(x+140)+" "+yy+" l12 -10 v"+h+" l-12 10 z",fill:"#363e48",stroke:OUT,"stroke-width":1.5});
+  txt(g,x+22,yy+h/2+7,"MLP",19);
+  var bx=x+104,by=yy+h/2;E(g,"rect",{x:bx-3,y:by-4,width:8,height:16,fill:"#d7dde3",stroke:OUT});
+  E(g,"rect",{x:bx,y:by-6,width:42,height:6,fill:"url(#stripe)",stroke:OUT,transform:"rotate(-35 "+bx+" "+by+")"});
+  tip(g,"MLP。半分あいた遮断機 = ゲート (GeGLU) で、通す量を調整する");return g;}
+garage(1010,128,true);garage(1010,884,false);
+plate("fg",236,474,"attention",17);E("fg","path",{d:"M392 491 L404 491",stroke:"#ffffff","stroke-width":3,"marker-end":"url(#ah)"});
+
+// ===== layers 2-18, small =====
+(function(){var x=1400;
+  ramp("M"+(x-40)+" 360 C"+(x-34)+" 386 "+(x-14)+" 394 "+x+" 394 C"+(x+14)+" 394 "+(x+20)+" 386 "+(x+26)+" 360",18);gate(TOP,x+26,"bottom",true);
+  ramp("M"+(x-40)+" 760 C"+(x-34)+" 734 "+(x-14)+" 726 "+x+" 726 C"+(x+14)+" 726 "+(x+20)+" 734 "+(x+26)+" 760",18);gate(BOT,x+26,"top",true);
+  [[14,0.35],[7,0.6]].forEach(function(o){E("bg","rect",{x:x-50+o[0],y:495-o[0],width:100,height:130,rx:8,fill:"#3a424e",stroke:"#8f9aa6","stroke-width":1.5,opacity:o[1]});});
+  var d=G("bg",{filter:"url(#shadow)"});E(d,"rect",{x:x-50,y:495,width:100,height:130,rx:8,fill:"#3a424e",stroke:"#cfd6dd","stroke-width":1.5});
+  pennant(d,x-18,562,[2,1,3],0.8);parcel(d,x+20,558,0.8);
+  txt("fg",x+70,568,"×17",22);
+  E("fg","path",{d:"M"+(x-6)+" 404 L"+(x-6)+" 476",stroke:"#ffffff","stroke-width":2.5,"marker-end":"url(#ah)"});
+  E("fg","path",{d:"M"+(x+6)+" 718 L"+(x+6)+" 632",stroke:COL.Q,"stroke-width":2.5,"stroke-dasharray":"5 4"});
+  tip(d,"第 2〜18 層も第 1 層と同じ。見る道が各層で K と V を置き、動かす道が Q で読みに来る");})();
+// dead end of the top road: its last output is never used
+E("fg","rect",{x:1560,y:196,width:14,height:168,fill:"url(#stripe)",stroke:"#2a2f36","stroke-width":1.5});
+var de=G("fg",{filter:"url(#shadow)"});E(de,"rect",{x:1640,y:236,width:88,height:88,rx:10,fill:COL.stop,stroke:"#ffffff","stroke-width":3});
+E(de,"path",{d:"M1684 312 L1684 266 M1662 266 L1706 266",stroke:"#ffffff","stroke-width":9,"stroke-linecap":"round"});
+txt(de,1636,350,"行き止まり",18);tip(de,"見る道の最後の出力は使わない。動かす道が使うのは各層の K と V だけ");
+
+// ===== layer 1 locker depot: where K and V are kept and read =====
+var dp=G("bg",{filter:"url(#shadow)"});
+E(dp,"path",{d:"M400 440 l14 -12 h600 l-14 12 z",fill:"#55606d",stroke:OUT,"stroke-width":1.5});
+E(dp,"rect",{x:400,y:440,width:600,height:260,fill:"#3a424e",stroke:"#cfd6dd","stroke-width":2});
+E(dp,"path",{d:"M1000 440 l14 -12 v260 l-14 12 z",fill:"#2a3039",stroke:OUT,"stroke-width":1.5});
+function badge(x,y,n){var g=G("fg",{filter:"url(#shadow)"});E(g,"circle",{cx:x,cy:y,r:14,fill:"#ffffff",stroke:OUT,"stroke-width":2});
+  E(g,"text",{x:x,y:y+6,"font-size":17,"text-anchor":"middle","font-weight":700,fill:OUT},n);return g;}
+function padlock(p,x,y){var g=G(p,{});E(g,"path",{d:"M"+(x-6)+" "+(y-4)+" v-6 a6 6 0 0 1 12 0 v6",fill:"none",stroke:"#ffffff","stroke-width":3});
+  E(g,"rect",{x:x-9,y:y-4,width:18,height:14,rx:2,fill:"#ffffff"});return g;}
+function eye(p,x,y,open){var g=G(p,{});E(g,"path",{d:"M"+(x-14)+" "+y+" Q"+x+" "+(y-12)+" "+(x+14)+" "+y+" Q"+x+" "+(y+12)+" "+(x-14)+" "+y+" z",fill:"#ffffff",stroke:OUT,"stroke-width":1.5});
+  E(g,"circle",{cx:x,cy:y,r:4.5,fill:OUT});if(!open)E(g,"line",{x1:x-14,y1:y+10,x2:x+14,y2:y-10,stroke:"#ffffff","stroke-width":3.5,"stroke-linecap":"round"});return g;}
+
+// lockers: one per token. K = pennant with that token's 3-bar fingerprint, V = parcel inside.
+var Qbars=[3,1,2];
+var L=[["画",[3,1,2],0.30],["画",[1,3,1],0.05],["画",[3,1,3],0.18],["文",[2,2,1],0.08],["文",[3,2,2],0.22],["姿",[1,1,3],0.07],
+       ["動",[2,3,1],0.05],["動",[1,2,2],0.03],["動",[2,1,1],0.02]];
+L.forEach(function(l,i){var x=i<6?420+i*60:820+(i-6)*58;l.x=x+27;
+  var g=G("mid",{});E(g,"rect",{x:x,y:490,width:54,height:122,rx:4,fill:"#262c34",stroke:"#8f9aa6","stroke-width":2});
+  roundel(g,x+27,504,l[0],9);parcel(g,x+27,534,0.72);pennant(g,x+27,586,l[1],0.85);});
+padlock("fg",650,466);txt("fg",668,472,"1 回だけ",15);
+// one-way glass between the two bays: the image/text side cannot look at the action side
+E("mid","rect",{x:799,y:470,width:6,height:222,fill:COL["画"],opacity:0.35});E("mid","line",{x1:799,y1:470,x2:799,y2:692,stroke:"#e6f4ff","stroke-width":1});
+eye("fg",780,478,false);eye("fg",826,478,true);
+tip(dp,"置き場 (KV キャッシュ)。見る道の車は各層の K と V を 1 回だけ置き、動かす道の車は 10 周のあいだ何度でも読みに来る");
+
+// (1) the top road drops its K and V here once. A ghost copy takes the ramp; the real car stays on the road.
+E("fg","path",{d:"M600 424 L600 486",fill:"none",stroke:"#ffffff","stroke-width":3,"marker-end":"url(#ah)"});
+badge(424,462,"①");txt("fg",444,469,"K・V を置く",15);
+
+
+// (2) a truck (ghost) looks in from the floor window with its lens: a beam to every pennant, thicker = closer fingerprint
+var lx=640,ly=664;
+L.forEach(function(l){if(l[2]<0.15)return;var w=3+34*l[2],tx=l.x,ty=606;
+  E("mid","path",{d:"M"+(lx-2)+" "+ly+" L"+(tx-w/2)+" "+ty+" L"+(tx+w/2)+" "+ty+" L"+(lx+2)+" "+ly+" Z",fill:COL.Q,opacity:0.16+0.9*l[2],filter:l[2]>0.15?"url(#glow)":""});});
+lens("fg",lx,ly,0.85);[0,1,2].forEach(function(i){E("fg","rect",{x:lx-8+i*6,y:ly+5-Qbars[i]*4,width:4,height:Qbars[i]*4,fill:COL.Q});});
+badge(430,650,"②");txt("fg",450,657,"Q で探す",15);
+// the truck's Q pattern, shown big: tags with the closest pattern light up
+var qc=G("fg",{filter:"url(#glow)"});var qg=pennant(qc,576,640,Qbars,0.95);qg.querySelector("path").setAttribute("fill",COL.Q);
+L.forEach(function(l){if(l[2]>=0.15)E("fg","rect",{x:l.x-22,y:566,width:44,height:42,rx:6,fill:"none",stroke:COL.Q,"stroke-width":3,filter:"url(#glow)"});});
+
+// (3) parcels ride back along the strong beams and are mixed into one striped parcel
+L.forEach(function(l){if(l[2]<0.15)return;var t=0.5,px=l.x+(lx-l.x)*t,py=606+(ly-606)*t;parcel("fg",px,py-6,0.45+l[2]*1.2);});
+parcel("fg",760,722,1.15,[[COL["画"],0.53],[COL["文"],0.30],[COL["姿"],0.07],[COL["動"],0.10]]);
+E("fg","path",{d:"M782 724 L840 736",stroke:"#ffffff","stroke-width":3,"marker-end":"url(#ah)"});
+badge(836,668,"③");txt("fg",856,675,"V を混ぜて持ち帰る",15);
+
+// ===== static cars: one roof stripe per merge passed (= one addition, nothing overwritten) =====
+
+
+// ===== U-turn: the action road is driven 10 times =====
+var LOOP="M1560 800 C1690 800 1690 962 1560 962 L300 962 C232 962 214 925 214 842";
+ramp(LOOP,46);dial("fg",1748,872,34,3,"t");txt("fg",1714,930,"×10 周",19);
+
+
+// ===== the draft: 50 steps x 7 values, carried by the 50 trucks (one truck = one step) =====
+var seed=7;function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647;}
+function gauss(){return Math.sqrt(-2*Math.log(rnd()+1e-9))*Math.cos(2*Math.PI*rnd());}
+var N=50,ROWS=["前後","左右","上下","回転 1","回転 2","回転 3","つかむ"],target=[],noise=[];
+ROWS.forEach(function(r,j){var row=[],nr=[];for(var i=0;i<N;i++){var u=i/(N-1),v;
+  if(j===6)v=u<0.55?-0.8:0.8;                       // gripper: open, then close
+  else v=0.7*Math.sin(u*Math.PI*(1+0.4*j)+j*0.9)*(j<3?1:0.5);
+  row.push(v);nr.push(Math.max(-1.3,Math.min(1.3,0.75*gauss())));}target.push(row);noise.push(nr);});
+function draftAt(k){var t=1-k/10;return target.map(function(row,j){return row.map(function(a,i){return t*noise[j][i]+(1-t)*a;});});}  // x_t = t*noise + (1-t)*action
+txt("fg",232,1008,"下書き = 50 歩 × 7 個の数 (トラック 1 台が 1 歩ぶん)",17,{fill:"#cfe6d6"});
+function sheet(x0,y0,w,h,k,labels){var g=G("bg",{filter:"url(#shadow)"});E(g,"rect",{x:x0,y:y0,width:w,height:h,rx:12,fill:"#0c1611",stroke:k===10&&labels?"#f2c94c":"#3f5a4a","stroke-width":k===10&&labels?3:2});
+  var lx=x0+(labels?66:14),pw=w-(labels?80:28),top=y0+(labels?36:34),rh=(h-(labels?62:42))/7,d=draftAt(k);
+  for(var j=0;j<7;j++){var cy=top+rh*(j+0.5);E("fg","line",{x1:lx,y1:cy,x2:lx+pw,y2:cy,stroke:"#2c3d33","stroke-width":1});
+    if(labels)txt("fg",x0+10,cy+5,ROWS[j],13,{fill:"#e8f1ea","font-weight":400});
+    var pts=d[j].map(function(v,i){return [lx+pw*i/(N-1),cy-v*rh*0.42];});
+    if(k===10){var p="";pts.forEach(function(q,i){p+=(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1);});E("fg","path",{d:p,fill:"none",stroke:COL["動"],"stroke-width":2.2});}
+    else pts.forEach(function(q){E("fg","circle",{cx:q[0],cy:q[1],r:1.8,fill:COL["動"]});});}
+  // time axis: position in the row = which step (1 = now, 50 = 49 steps later)
+  var ay=y0+h-(labels?24:8);E("fg","path",{d:"M"+lx+" "+ay+" L"+(lx+pw)+" "+ay,stroke:"#8fa79a","stroke-width":1.5,"marker-end":"url(#ah)"});
+  if(labels){txt("fg",lx-4,ay+14,"1 歩目 (今)",12,{fill:"#cfe6d6","font-weight":400});txt("fg",lx+pw-70,ay+14,"50 歩目",12,{fill:"#cfe6d6","font-weight":400});
+    txt("fg",lx+pw/2-30,ay+14,"時間の順 →",12,{fill:"#cfe6d6","font-weight":400});}
+  return g;}
+[[0,232],[5,691]].forEach(function(pn){var g=sheet(pn[1],1014,250,164,pn[0],false);
+  dial("fg",pn[1]+22,1034,13,pn[0]);txt("fg",pn[1]+42,1040,pn[0]+" 周",16);
+  tip(g,pn[0]===0?"0 周: でたらめな数 (雑音)":pn[0]===5?"5 周: v の向きへ 5 回直した":"10 周: なめらかな動きになった");});
+E("fg","path",{d:"M490 1096 L684 1096",stroke:"#ffffff","stroke-width":4,"marker-end":"url(#ah)"});
+
+// the value that leaves the model: the finished draft itself (not v)
+var out=sheet(1150,1014,440,164,10,true);
+dial("fg",1166,1032,12,10);txt("fg",1184,1038,"10 周",15);
+plate("fg",1468,994,"外に出る値",15,{fill:"#7a5300"});
+E("fg","path",{d:"M1604 1000 L1574 1008",stroke:"#ffffff","stroke-width":3,"marker-end":"url(#ah)"});
+tip(out,"モデルの外に出るのは、10 周して直し終えた下書きそのもの。v は各周で下書きを直す向きで、外には出ない");
+E("fg","path",{d:"M1594 1100 L1618 1100",stroke:"#f2c94c","stroke-width":5,"marker-end":"url(#ah)"});
+var rb=G("fg",{filter:"url(#shadow)",transform:"translate(570 300) scale(0.7)"});
+E(rb,"path",{d:"M1500 1166 h110 M1555 1166 L1555 1110 L1610 1072 L1660 1096",fill:"none",stroke:"#d7dde3","stroke-width":12,"stroke-linecap":"round","stroke-linejoin":"round"});
+E(rb,"circle",{cx:1555,cy:1110,r:8,fill:COL["姿"]});E(rb,"circle",{cx:1610,cy:1072,r:8,fill:COL["姿"]});
+E(rb,"path",{d:"M1660 1096 l12 -12 m-12 12 l14 6",stroke:"#d7dde3","stroke-width":6,"stroke-linecap":"round"});
+txt(rb,1512,1210,"ロボットへ",26);tip(rb,"ロボットは 50 歩ぶんの動き (前後・左右・上下の移動、3 つの回転、つかむ) を受け取って動く");
+
+
+// exit from the highway after the 10th lap: the trucks leave with the finished draft
+ramp("M1662 905 C1688 960 1672 996 1600 1004",30);
+plate("fg",1696,950,"出口",15);
+E("fg","path",{d:"M949 1096 L1144 1096",stroke:"#ffffff","stroke-width":4,"marker-end":"url(#ah)"});txt("fg",510,1086,"v で直す",15);txt("fg",970,1086,"v で直す",15);
+
+
+// what leaves: 50 trucks. Each truck = one step = one column of the sheet = 7 numbers
+(function(){var x0=1150,w=440,h=164,y0=1014,lx=x0+66,pw=w-80,top=y0+36,rh=(h-62)/7,d=draftAt(10);
+  function X(i){return lx+pw*i/(N-1);}
+  [[0,1196],[1,1276],[2,1356],[49,1516]].forEach(function(c){var i=c[0],cx=c[1];
+    E("fg","rect",{x:X(i)-3,y:top,width:6,height:rh*7,fill:COL.Q,opacity:0.35,stroke:COL.Q,"stroke-width":1.2});
+    // the truck's cargo: a column of 7 cells, one per value
+    var g=G("fg",{filter:"url(#shadow)"});
+    vehicle(g,"動",cx,1254,0.55);
+    for(var j=0;j<7;j++){var v=d[j][i];E(g,"rect",{x:cx-22,y:1191+j*6,width:18,height:6,fill:COL["動"],"fill-opacity":0.25+0.75*Math.abs(v),stroke:OUT,"stroke-width":0.7});}
+    E("fg","path",{d:"M"+(cx-13)+" 1189 L"+X(i)+" 1180",stroke:COL.Q,"stroke-width":1.5,"stroke-dasharray":"4 3",fill:"none"});
+    txt("fg",cx-30,1270,(i+1)+" 歩目",12,{fill:"#e8f1ea","font-weight":400});});
+  txt("fg",1428,1232,"…",26);
+  txt("fg",820,1222,"外に出るのはトラック 50 台",17);
+  txt("fg",820,1248,"1 台 = 1 歩 = 縦 1 列の 7 個の数",15,{fill:"#c8d0d8"});
+  E("fg","path",{d:"M1100 1240 L1166 1240",stroke:"#ffffff","stroke-width":3,"marker-end":"url(#ah)"});})();
+
+// ===== why keep K and V: cars passing through the layers =====
+var ef=G("bg",{filter:"url(#shadow)"});E(ef,"rect",{x:1574,y:384,width:212,height:292,rx:12,fill:"#0c1611",stroke:"#3f5a4a","stroke-width":2});
+padlock("fg",1596,414);txt("fg",1612,420,"KV 使い回し",16);
+var PH=0.025,PRE=712,ACT=50,base=650;   // 512 image patches + 200 instruction/state tokens; 50 action steps
+function vbar(x,parts){var y=base;parts.forEach(function(p){var h=p[1]*PH;E("fg","rect",{x:x,y:y-h,width:56,height:h,fill:p[0],stroke:OUT,"stroke-width":0.6});y-=h;});return y;}
+var A=[],Bp=[[COL["画"],PRE]];for(var k=0;k<10;k++){A.push([COL["画"],PRE]);A.push([COL["動"],ACT]);}Bp.push([COL["動"],ACT*10]);
+var ya=vbar(1607,A),yb=vbar(1697,Bp);
+txt("fg",1635,ya-6,"7,620",14,{"text-anchor":"middle"});txt("fg",1725,yb-6,"1,212",14,{"text-anchor":"middle"});
+txt("fg",1635,668,"毎周やり直す",12,{fill:"#e8f1ea","text-anchor":"middle"});txt("fg",1725,668,"1 回だけ",12,{fill:"#e8f1ea","text-anchor":"middle"});
+tip(ef,"層を通る車の数。見る道の車 (画像 512 + 文と姿勢 200) は動作の車を見ないので、10 周しても K と V は毎回同じ。1 回だけ作って使い回すと 7,620 台が 1,212 台 (約 6 分の 1) になる");
+
+// ===== moving cars (the real car stays on the main road; ghosts show the copy taking a ramp) =====
+function mover(kind,path,dur,s,opt,begin,turn){var g=G("moving",{});var inner=G(g,{});vehicle(inner,kind,0,0,s,opt);
+  var am=E(g,"animateMotion",{dur:dur+"s",repeatCount:"indefinite",path:path,begin:"-"+(begin||0)+"s"});
+  if(turn){ // face the direction of travel: rotate along the path, and mirror while heading left so it stays upright
+    am.setAttribute("rotate","auto");
+    var tmp=E("bg","path",{d:path,fill:"none"}),Ln=tmp.getTotalLength(),n=400,keys=[],vals=[],prev=null;
+    for(var i=0;i<n;i++){var a=tmp.getPointAtLength(Ln*i/n),b=tmp.getPointAtLength(Math.min(Ln,Ln*(i+1)/n)),left=(b.x-a.x)< -0.05;
+      if(Math.abs(b.x-a.x)<=0.05&&prev!==null)left=prev;if(left!==prev){keys.push((i/n).toFixed(4));vals.push(left?"1 -1":"1 1");prev=left;}}
+    tmp.remove();if(keys[0]!=="0.0000"){keys.unshift("0");vals.unshift("1 1");}
+    E(inner,"animateTransform",{attributeName:"transform",type:"scale",calcMode:"discrete",dur:dur+"s",repeatCount:"indefinite",begin:"-"+(begin||0)+"s",keyTimes:keys.join(";"),values:vals.join(";")});
+    // the letter would read mirrored while heading left: flip it back in place
+    Array.prototype.forEach.call(inner.querySelectorAll("text"),function(t){t.setAttribute("style","transform-box:fill-box;transform-origin:center");
+      E(t,"animateTransform",{attributeName:"transform",type:"scale",calcMode:"discrete",dur:dur+"s",repeatCount:"indefinite",begin:"-"+(begin||0)+"s",keyTimes:keys.join(";"),values:vals.map(function(v){return v==="1 -1"?"-1 1":"1 1";}).join(";")});});}}
+mover("画","M200 236 L1555 236",11,0.9);
+mover("文","M200 276 L1555 276",14,1.05,{},5);
+mover("姿","M200 356 L1555 356",17,0.85,{},9);
+mover("画","M300 418 C318 426 352 420 400 420 L800 420 C850 420 880 400 905 372",6,0.7,{ghost:true});
+mover("動","M214 820 L1560 820 C1690 820 1690 980 1560 980 L300 980 C232 980 214 945 214 860 L214 820",18,0.85,{},0,true);
+mover("動","M540 772 C560 742 590 734 630 734 L800 734 C850 734 880 752 905 772",6,0.75,{ghost:true},2);
+mover("動","M1480 820 L1560 820 C1640 820 1670 860 1666 905 C1680 960 1660 990 1606 1000",7,0.8,{},3,true);
+
+</script>
+</body>
+</html>
