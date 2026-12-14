@@ -80,7 +80,7 @@
 </header>
 <main>
   <a class="back" href="./index.html">← explainers トップへ戻る</a>
-  <p class="intro">Attention の変種は数多くありますが、その多くは「1 トークンあたりの KV-Cache をどう軽くするか」という 1 つの問いへの別々の答えです。この系統樹で全体像を掴み、各ノードをクリックして個別の解説へ進んでください。Softmax 系の最新ノードは <b>CSA2</b> (DeepSeek-V4.1-Flash, 2026-09) で、global KV を <b>890 バイト/トークン</b>まで縮めています。線形 / 状態系の最新ノードは <b>Muir</b> (2026-11) で、状態の大きさを変えずに、状態へ何をどう書き、どう読むかを作り直しています。前提となる基礎は <a href="./softmax-attention-explainer.html">Softmax Attention をビジュアルに理解する</a> にあります。</p>
+  <p class="intro">Attention の変種は数多くありますが、その多くは「1 トークンあたりの KV-Cache をどう軽くするか」という 1 つの問いへの別々の答えです。この系統樹で全体像を掴み、各ノードをクリックして個別の解説へ進んでください。Softmax 系の最新ノードは <b>MSA2</b> (MiniMax-M4, 2026-12) で、演算強度とハードウェアの指数関数負荷から Main Branch / Index Branch の設計を逆算しています。1 つ前のノード <b>CSA2</b> (DeepSeek-V4.1-Flash, 2026-09) は global KV を <b>890 バイト/トークン</b>まで縮めました。線形 / 状態系の最新ノードは <b>Muir</b> (2026-11) で、状態の大きさを変えずに、状態へ何をどう書き、どう読むかを作り直しています。前提となる基礎は <a href="./softmax-attention-explainer.html">Softmax Attention をビジュアルに理解する</a> にあります。</p>
 
   <section>
     <h2>進化系統図</h2>
@@ -153,6 +153,10 @@ const NODES = {
     arxiv:'', url:'https://www.alphaxiv.org/abs/2609.deepseek-v4-1-flash', urlLabel:'alphaXiv: DeepSeek-V4.1-Flash ↗',
     O:'疎注意 + 階層 indexer (クエリあたり有界)', kv:'global KV は <b>890 B/token</b> (FP4, HBM 常駐)',
     desc:'CSA を entry / 系列 / 層の 3 方向で圧縮。層をまたいで KV と top-k を再利用する 3 モード (Full / Reindex / Reuse) と階層的 indexer、FP4 の KV で global KV を 890 バイト/トークン (V4-Flash の約 1/4) まで縮める。DSA 章で扱う。'},
+  msa2:{label:'MSA2', year:2026.92, lane:2.6, sys:'sm', file:'attn-msa2.html', ch:'16',
+    title:'MSA2 — MiniMax Sparse Attention 2', time:'2026-12', model:'MiniMax-M4 (2.74T MoE, 活性 66B)', arxiv:'2612.07395',
+    O:'$O(Nkd)$ 級 + ハードウェア co-design (演算強度・MMA 対指数関数比から逆算)', kv:'Main Branch KV は MSA (v1) 比 <b>1/4</b> (shared-KV MQA)',
+    desc:'GQA を shared-KV MQA に置き換えて演算強度を稼ぎ、exp-free なマルチヘッド indexer と 2 層ルックアヘッドで indexing と KV ロードをクリティカルパスから外す。CSA も shared-KV MQA を使うため「MQA か MLA か」の対立ではなく、差別化点は index キー系列圧縮と shared-KV MQA の併用。層またぎ共有 (CSA2/IndexShare 系譜) は MSA2 自身の内部アブレーションで劣ったため不採用。MiniMax-M4 の全注意層に実装。'},
   swa:{label:'SWA', year:2020.3, lane:2, sys:'sm', file:'attn-swa.html', ch:'04',
     title:'SWA — Sliding Window Attention', time:'2020-04 / 2023-10', model:'Mistral 7B (GQA 併用)', arxiv:'2004.05150',
     O:'$O(N w)$', kv:'KV は窓 $w$ で頭打ち', desc:'各トークンが直近 $w$ トークンだけに注意。遠方は層のスタックで間接的に伝播。'},
@@ -213,6 +217,7 @@ const NODES = {
 const EDGES = [
   ['mha','mqa','sm'],['mqa','gqa','sm'],['gqa','mla','sm'],['mla','dsa','sm'],['dsa','csa','sm'],['csa','csa2','sm'],
   ['mha','swa','sm'],['mha','gated','sm'],['mha','xlayer','sm'],['xlayer','csa2','sm'],
+  ['mqa','msa2','sm'],['dsa','msa2','sm'],
   ['linear','deltanet','ln'],['deltanet','kda','ln'],['kda','muir','ln'],
   ['linear','mamba','ln'],['mamba','mamba2','ln'],['mamba2','mamba3','ln'],
 ];
@@ -299,7 +304,7 @@ function select(k){
   gNodes.querySelector(`[data-k="${k}"] rect`).setAttribute('stroke-width','4');
 }
 // 表: 時系列順
-const ORDER=['mha','mqa','swa','linear','gqa','rwkv','retnet','streamingllm','gla','mamba','kivi','xlayer','mla','mamba2','deltanet','lightning','nsa','moba','gated','dsa','kda','csa','csa2','mamba3','muir'];
+const ORDER=['mha','mqa','swa','linear','gqa','rwkv','retnet','streamingllm','gla','mamba','kivi','xlayer','mla','mamba2','deltanet','lightning','nsa','moba','gated','dsa','kda','csa','csa2','mamba3','muir','msa2'];
 const tbl=document.getElementById('tbl');
 ORDER.forEach(k=>{const n=NODES[k];
   const paper=n.arxiv?`<a href="https://arxiv.org/abs/${n.arxiv}" target="_blank" rel="noopener">${n.arxiv}</a>`
@@ -341,6 +346,8 @@ const EXTRA=[
    'chain-of-thought の中にタグを書かせ、推論エンジンがその宣言どおりに KV の読み出しを削る。追加の学習なしで既製モデルに使う。'],
   ['15','vllm-blog-02-glm53-hybrid-hisparse.html','GLM 5.3 の Hybrid HiSparse — 読む上位 K だけを置く','KV の置き方',
    'sparse-MLA は上位 K トークンにしか attend しない。この性質を使い、メモリの圧力がかかったときだけページ単位で KV の常駐を手放す。'],
+  ['16','attn-msa2.html','MSA2 — ハードウェアに合わせて疎注意の両分岐を作り直す','ハードウェア co-design',
+   'MiniMax-M4 の全注意層が採用。GQA を shared-KV MQA に、indexer を exp-free なマルチヘッドに作り直し、2 層ルックアヘッドで indexing と KV ロードをクリティカルパスから外す。'],
 ];
 EXTRA.forEach(([ch,file,title,cat,desc])=>{
   cards.insertAdjacentHTML('beforeend',

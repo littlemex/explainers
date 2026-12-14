@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MSA2 — ハードウェアに合わせて疎注意の両分岐を作り直す</title>
+<style>
+  :root{
+    --bg:#f4f7f5; --ink:#12211a; --sub:#4a5d54;
+    --g1:#0f5132; --g2:#198754; --g3:#43b581; --g4:#8fd6b4;
+    --card:#ffffff; --line:#d9e5df; --q:#e07a5f; --k:#3d7dca; --v:#198754;
+    --accent:#0f5132; --code:#0d2b20;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+    background:var(--bg);color:var(--ink);line-height:1.85;font-size:17px}
+  header{background:linear-gradient(135deg,var(--g1),var(--g2));color:#fff;padding:56px 24px 48px;text-align:center}
+  header .kicker{font-size:13px;letter-spacing:.18em;opacity:.85;margin:0 0 10px}
+  header h1{margin:0 0 12px;font-size:32px;letter-spacing:.02em}
+  header p{margin:0;opacity:.92;font-size:17px}
+  main{max-width:920px;margin:0 auto;padding:24px 20px 80px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:28px 30px;margin:26px 0;box-shadow:0 2px 14px rgba(15,81,50,.05)}
+  h2{color:var(--g1);font-size:24px;margin:0 0 6px;border-left:6px solid var(--g3);padding-left:14px}
+  h2 .num{color:var(--g3);font-weight:700;margin-right:8px}
+  h3{color:var(--g2);font-size:19px;margin:26px 0 6px}
+  p{margin:12px 0}
+  .lead{color:var(--sub);font-size:15px;margin:0 0 18px;padding-left:20px}
+  .key{background:#eaf5ef;border:1px solid var(--g4);border-radius:12px;padding:16px 20px;margin:18px 0}
+  .key b{color:var(--g1)}
+  .warn{background:#fdf1ec;border:1px solid #f0b6a3;border-radius:12px;padding:14px 18px;margin:16px 0;font-size:15.5px}
+  .warn b{color:#b5401f}
+  .math{background:var(--code);color:#d7f5e6;border-radius:12px;padding:16px 20px;margin:16px 0;
+    font-family:"SF Mono",Menlo,Consolas,monospace;font-size:15px;overflow-x:auto;line-height:1.7}
+  .math .c{color:#8fd6b4}
+  .fig{background:#ffffff;border:1px solid var(--g4);border-radius:12px;padding:18px;margin:18px 0}
+  .fig img{display:block;margin:0 auto;max-width:100%;height:auto}
+  .cap{font-size:13.5px;color:var(--sub);margin:12px 0 0;line-height:1.7}
+  .cap a{color:var(--g2)}
+  .canvas-wrap{text-align:center;margin:18px 0}
+  canvas{background:#0d2b20;border-radius:14px;max-width:100%;touch-action:none}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin:14px 0 4px}
+  button{background:var(--g2);color:#fff;border:0;border-radius:10px;padding:10px 18px;font-size:15px;
+    cursor:pointer;font-weight:600;transition:.15s}
+  button:hover{background:var(--g1)}
+  button.ghost{background:#e4efe9;color:var(--g1)}
+  button.ghost.active{background:var(--g1);color:#fff}
+  .slider{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--sub)}
+  input[type=range]{accent-color:var(--g2);width:180px}
+  .legend{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;font-size:14px;color:var(--sub);margin-top:10px}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  .steps{counter-reset:s;padding:0;list-style:none;margin:16px 0}
+  .steps li{counter-increment:s;position:relative;padding:10px 0 10px 46px;border-bottom:1px dashed var(--line)}
+  .steps li:last-child{border-bottom:0}
+  .steps li::before{content:counter(s);position:absolute;left:0;top:8px;width:30px;height:30px;
+    background:var(--g2);color:#fff;border-radius:50%;text-align:center;line-height:30px;font-weight:700}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:15px}
+  th,td{border:1px solid var(--line);padding:10px 12px;text-align:left}
+  th{background:var(--g1);color:#fff}
+  tr:nth-child(even) td{background:#f3f9f6}
+  .tag{display:inline-block;background:var(--g4);color:var(--g1);border-radius:6px;padding:1px 8px;font-size:13px;font-weight:700}
+  .fn{font-size:14px;color:var(--sub);border-top:1px solid var(--line);margin-top:26px;padding-top:14px}
+  a{color:var(--g2)}
+  .back{display:inline-block;margin:0 0 6px;color:#fff;text-decoration:none;font-size:14px;opacity:.9}
+  .toc{columns:2;font-size:15px;gap:30px}
+  .toc a{display:block;padding:3px 0;text-decoration:none;color:var(--sub)}
+  .toc a:hover{color:var(--g1)}
+  .cost{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin:14px 0}
+  .cost .box{background:#f3f9f6;border:1px solid var(--line);border-radius:12px;padding:14px 18px;min-width:150px;text-align:center}
+  .cost .box .big{font-size:26px;font-weight:800;color:var(--g1);display:block;line-height:1.2}
+  .cost .box .lbl{font-size:13px;color:var(--sub)}
+  .seriesnav{background:#eaf5ef;border:1px solid var(--g4);border-radius:12px;padding:12px 18px;margin:16px 0;font-size:15px}
+  .seriesnav a{font-weight:700}
+  @media(max-width:600px){.toc{columns:1}header h1{font-size:24px}section{padding:22px 18px}}
+</style>
+</head>
+<body>
+<header>
+  <p class="kicker">ATTENTION の系統と進化 ・ 第 16 章 ・ EXTRA</p>
+  <a class="back" href="./attention-series-index.html">← シリーズ目次へ戻る</a>
+  <h1>MSA2 — ハードウェアに合わせて疎注意の両分岐を作り直す</h1>
+  <p>MiniMax Sparse Attention 2。行列演算の演算強度・指数関数計算の負荷・計算と通信のオーケストレーションという 3 つの実測ボトルネックから、Main Branch と Index Branch の両方を作り直す</p>
+</header>
+<main>
+
+<section id="s0">
+  <h2><span class="num">0</span>この章の狙い</h2>
+  <p class="lead">この記事は 05 章 <a href="./attn-dsa.html">DSA — top-k で疎に選ぶ</a> の続きです。まだの方は先にそちらを読んでください。</p>
+  <div class="key">
+    <b>一言でいうと</b><br>
+    <b>MSA2 (MiniMax Sparse Attention 2)</b> は、前作 MSA が持っていた「indexer が top-k ブロックを選び、選ばれたブロックだけに厳密な attention をする」という 2 分岐の構造はそのままに、<b>両方の分岐を GPU のハードウェア特性に合わせて作り直した</b>手法です。「選ぶトークンを減らす」こと自体は速さを保証しません。MSA2 は <b>行列演算ユニット (MMA) の演算強度</b>と<b>指数関数を計算する特殊ユニット (SFU) の負荷</b>という、実際にボトルネックになる 2 つの数字を基準に設計を逆算し、<b>2.74T パラメータの MiniMax-M4 の全注意層</b>に実装されました。
+  </div>
+  <table>
+    <tr><th>項目</th><th>値</th></tr>
+    <tr><td>前作</td><td>MSA (GQA ベースの 2 分岐疎注意、MiniMax-M3 で採用)</td></tr>
+    <tr><td>最大の変更</td><td>Main Branch: GQA → <b>shared-KV MQA</b> (頭 dim 256)。Index Branch: グループに 1 ヘッド → 全体で <b>16 ヘッドの exp-free indexer</b></td></tr>
+    <tr><td>ブロックサイズ / 選択数</td><td>B=16 トークン、k=128 ブロック (クエリあたり 2,048 トークン)</td></tr>
+    <tr><td>カーネル性能 (MSA 比)</td><td>BF16 forward <b>3.98 倍</b>・backward <b>1.54 倍</b>、FP8 prefill <b>4.48 倍</b>・decode <b>8.00 倍</b></td></tr>
+    <tr><td>採用モデル</td><td>MiniMax-M4 (総 2.74T / 活性 66B の MoE、68 層) の全注意層</td></tr>
+    <tr><td>一次資料</td><td>arXiv:<a href="https://arxiv.org/abs/2612.07395" target="_blank" rel="noopener">2612.07395</a> (2026-12-04) ・ <a href="https://github.com/MiniMax-AI/MiniMax-M4" target="_blank" rel="noopener">MiniMax-M4 技術報告書</a></td></tr>
+  </table>
+  <div class="toc">
+    <a href="#s1">1. 前作 MSA の 2 分岐構造</a>
+    <a href="#s2">2. MSA2 で変えた 5 点</a>
+    <a href="#s3">3. Main Branch — shared-KV MQA</a>
+    <a href="#s4">4. Index Branch — exp-free indexer</a>
+    <a href="#s5">5. 2 層ルックアヘッド</a>
+    <a href="#s6">6. Softmax Pool による圧縮</a>
+    <a href="#s7">7. カーネルと MagiSparse</a>
+    <a href="#s8">8. ハードウェアとの co-design</a>
+    <a href="#s9">9. MiniMax-M4 でどう使われているか</a>
+    <a href="#s10">10. 既存ノードとの違い</a>
+    <a href="#s11">11. 結果の数字</a>
+    <a href="#s12">12. 限界</a>
+    <a href="#s13">13. まとめ</a>
+  </div>
+</section>
+
+<section id="s1">
+  <h2><span class="num">1</span>前作 MSA の 2 分岐構造</h2>
+  <p class="lead">05 章の DSA と同じ「indexer で選んで、選んだ範囲だけ厳密に計算する」という骨格を、MSA (v1) もすでに持っていました。</p>
+  <p><b>MSA (MiniMax Sparse Attention v1、MiniMax-M3 で採用)</b> は GQA ベースの 2 分岐疎注意です。<b>Index Branch</b> は各 GQA グループに 1 本のインデックスクエリヘッドと、全グループ共有の 1 本のインデックスキーヘッドを持ち、ブロック内の最大インデックスロジットでブロックをスコアリングして top-k を選びます。<b>Main Branch</b> はその選ばれたブロックの上だけで厳密な softmax attention を計算します。top-k の選択は微分できないため、Index Branch は「選ばれたトークン上で Main Branch の平均注意分布に合わせる」KL 損失で学習されますが、Index Branch 自体の入力は backbone から切り離されています (stop-gradient)。</p>
+  <div class="warn">
+    <b>MSA v1 が当たっていた 4 つの壁。</b>著者らは MSA がハードウェア上で 4 つの壁に当たっていたと分析しています。(1) GQA のグループサイズが小さく、行列演算ユニットの 1 タイルを満たせないため、KV-outer カーネルと 128 トークンという大きいブロックが必要になる。(2) 複数の KV ヘッドを別々に持つため KV キャッシュが大きい。(3) Index Branch がトークン単位で履歴全体をスキャンし続けるため、長文脈でボトルネックになる。(4) インデックス計算と KV ブロックの取得が各層のクリティカルパス上にあるため、KV キャッシュをホストメモリ側へオフロードしづらい。MSA2 はこの 4 つを、Main Branch・Index Branch それぞれの再設計で順に潰していきます。
+  </div>
+</section>
+
+<section id="s2">
+  <h2><span class="num">2</span>MSA2 で変えた 5 点</h2>
+  <p class="lead">2 分岐という骨格は維持したまま、両方の中身をハードウェアの実測特性に合わせて作り直したのが MSA2 です。原論文の全体図をまず見てください。</p>
+  <div class="fig">
+    <img src="https://arxiv.org/html/2612.07395v1/msa_v2_overview.svg" alt="MSA2 の全体図: 2 層ルックアヘッド、Softmax Pool を使う Index Branch、shared-KV MQA の Main Branch">
+    <p class="cap">左: 2 層ルックアヘッド (層 n の Index Branch が層 n-2 の pre-MoE 隠れ状態を読む)。中央: Softmax Pool によるキー圧縮と max ベースのブロックスコアリングを行う Index Branch。右: 選択ブロック上で shared-KV MQA による疎注意を行う Main Branch。<br>図の出典: Lai et al., "MiniMax Sparse Attention 2" (arXiv:<a href="https://arxiv.org/abs/2612.07395" target="_blank" rel="noopener">2612.07395</a>) Figure 1。</p>
+  </div>
+  <p>5 つの変更は、どれも「なぜそれが要るか」を先に見ると筋が通ります。</p>
+  <table>
+    <tr><th>変更</th><th>なぜ要るか</th></tr>
+    <tr><td><b>① shared-KV MQA + 頭 dim 倍化</b> (Main Branch)</td><td>GQA の小さいグループサイズは行列演算ユニットの 1 タイルを満たせない。グループサイズを極限まで上げて演算強度を稼ぐ</td></tr>
+    <tr><td><b>② exp-free マルチヘッド indexer</b> (Index Branch)</td><td>MQA 化で「1 グループに 1 本」という MSA の前提が崩れる。かつ複数ヘッドの確率集約は softmax の指数関数計算が要り、SFU がボトルネックになる</td></tr>
+    <tr><td><b>③ 2 層ルックアヘッド</b></td><td>素朴な実装では indexing と KV ロードが各層のクリティカルパスに乗り、KV キャッシュの完全オフロードを阻む</td></tr>
+    <tr><td><b>④ Softmax Pool による index-key 圧縮</b></td><td>Main Branch を疎にしても、Index Branch は依然として履歴全体をスキャンする。長文脈では indexer 自体が計算時間を支配し始める</td></tr>
+    <tr><td><b>⑤ カスタムカーネルと MagiSparse</b></td><td>上記 4 つの設計を実際の TFLOP/s に変換し、長文脈学習でのコンテキスト並列と KV 通信を支える</td></tr>
+  </table>
+</section>
+
+<section id="s3">
+  <h2><span class="num">3</span>Main Branch — shared-KV MQA と rotary-free value</h2>
+  <p class="lead">なぜ GQA を捨てて MQA にまで振り切るのか。答えは「GPU 上の実測効率を決める 2 つの指標を、それぞれ別の軸 (グループサイズと頭 dim) で押し上げられるから」です。</p>
+  <p>GPU 上の実測効率は、<b>演算強度</b> $F_{\text{MMA}}/\text{IO}$ (行列演算 FLOPs ÷ メモリトラフィックのバイト数) と、<b>MMA-to-exponential 比</b> $F_{\text{MMA}}/N_{\text{exp}}$ (指数関数の計算を隠すための行列演算量) の 2 指標でほぼ決まります。<b>演算強度は GQA グループサイズ $G$ に比例</b>し、<b>MMA-to-exponential 比は頭 dim の和 $2(d_h+d_v)$ に比例</b>します (導出は本ページ 8 章)。つまり 2 つの指標は別々の軸で効くので、グループサイズを MQA まで上げつつ頭 dim も倍化すれば、両方を同時に押し上げられます。MSA2 は Main Branch の設計空間 (ヘッド数・頭 dim・KV の共有・層をまたぐ共有・系列方向の圧縮) のうち、<b>頭・KV 共有・層の 3 軸</b>を優先し、系列方向の圧縮は Index Branch 側に回しました。</p>
+  <div class="key">
+    <b>具体的な変更。</b>GQA (4 ヘッドのグループ) を <b>MQA (クエリヘッド $H_q{=}128$、KV ヘッド $H_{kv}{=}1$)</b> に置き換えてグループサイズを 8 倍にし、頭 dim を 128 から <b>256</b> に倍化して $F_{\text{MMA}}/N_{\text{exp}}$ を倍化。さらに<b>キーと値で単一のベクトルを共有</b>し、Main Branch の KV キャッシュを MSA 比 <b>1/4</b> に圧縮しました。これにより前進ではキー・値メモリトラフィックと逆量子化オーバーヘッドが半減し、逆伝播ではチップ上でキー・値の勾配を合算してから全体に反映することで、KV 読み出しと勾配集約トラフィックをほぼ半減できます。
+  </div>
+  <p>ただし KV を素朴に共有すると (頭 dim を 128 のままにすると) 持続的な損失ギャップが生じます。小規模アブレーションでの実測では、頭 dim 128 のまま共有すると損失が <b>+6.6×10⁻³</b> 悪化しましたが、頭 dim を 256 に倍化するとこのギャップは <b>−3×10⁻⁴</b> まで解消しました。また、層をまたいで KV を共有する「Layer Share」も試されていますが、頭削減・層内 KV 共有の組み合わせに一貫して劣るという結果でした (論文 3.1.1 節、本ページ 10 章で詳述)。</p>
+  <div class="warn">
+    <b>なぜ値だけ回転を持たないのか (rotary-free value)。</b>MSA2 は RoPE を 256 次元のうち 64 次元にのみ適用し、キーは全 256 次元を使いますが、値は<b>回転していない部分の 192 次元だけ</b>を使います。この「値には回転を持ち込まない」という設計は、VO-RoPE (逆回転で絶対位置情報を打ち消す手法) が低精度 (BF16/FP8) では丸め誤差がペアの小さい座標に漏れ、特に末尾トークンの勾配で相対誤差が BF16 で 10³%、MXFP8 で 10⁴% に達し得るという数値的な脆さを、構造ごと回避するためです。小規模モデルでの比較では、rotary-free value は VO-RoPE 比で LM 損失がわずかに低く (<b>−9×10⁻⁴</b>)、体系的な劣化は見られませんでした。
+  </div>
+</section>
+
+<section id="s4">
+  <h2><span class="num">4</span>Index Branch — exp-free なマルチヘッド indexer</h2>
+  <p class="lead">Main Branch を MQA 化した代償が、Index Branch 側に回ってきます。</p>
+  <p>MSA v1 は「GQA の 1 グループに 1 本のインデックスヘッド」という前提で、128 クエリヘッドを 1 本のインデックスヘッドだけで賄うと表現力のボトルネックになります。そこで MSA2 は <b>16 本のインデックスクエリヘッド + 1 本の共有インデックスキーヘッド (次元 128)</b> を持つマルチヘッド indexer を導入しました。</p>
+  <div class="warn">
+    <b>なぜ softmax による集約を避けるのか。</b>複数ヘッドのスコアを集約して統一 top-k を作る際、確率的な集約 (softmax) は指数関数の計算が必要で SFU がボトルネックになります。indexer は value も PV 乗算も持たないため、<b>後続の GEMM で指数計算のレイテンシを隠す余地がありません</b> (Main Branch なら行列演算の裏で指数関数を計算できますが、indexer にはその「裏」がない)。そこで MSA2 は推論時に、行列乗算と max 簡約だけに頼る <b>「max-over-heads, max-within-block」という exp-free なスコアリング</b>を採用しています。
+  </div>
+  <p>理論上は、ヘッドごとの LSE (log-sum-exp) 正規化項の違いが top-k の順位をずらし得ますが、実測ではヘッド間の LSE 差は主要なロジット差に比べて小さいことが確認され、<b>推論時には LSE を完全に省略できる</b>ことが示されました。68 層全層で LSE 正規化ありとなしの top-k 選択を比較すると、ブロック変化率は全体で <b>13.24%</b> ありますが、選択の質を測るスコアリコールはほぼ不変 (<b>90.68%</b> 対 <b>90.40%</b>) でした。</p>
+  <div class="key">
+    <b>では学習時はどうするのか。</b>学習時には、ヘッドレベルの正規化項の分布を一様分布に寄せる KL 正則化項 $\mathcal{L}_{\text{head}}$ を導入します。これは「全ヘッドで共有する単一の LSE $\bar L$」を使う KL 蒸留損失 1 本に等価変形できることが示されており、$\mathcal{L}_{\text{KL}} = \mathcal{L}_{\text{distill}} + \mathcal{L}_{\text{head}}$ は共有 LSE を使った単一の KL 形式に帰着します。大規模学習で $\mathcal{L}_{\text{head}}$ なしで学習すると、ヘッドごとの LSE 分布が訓練の進行とともに激しくドリフト・歪曲し、長文脈検索性能が急速に崩壊することが確認されています。つまり <b>$\mathcal{L}_{\text{head}}$ は大規模学習の安定化に不可欠</b>な部品で、これが無いと推論時に LSE を省略する前提そのもの (ヘッド間の LSE 差が小さく保たれていること) が崩れてしまいます。
+  </div>
+</section>
+
+<section id="s5">
+  <h2><span class="num">5</span>2 層ルックアヘッド</h2>
+  <p class="lead">選択ブロックに注意を限ることは、KV キャッシュをホスト側へ完全にオフロードする道を開きますが、素朴な実装ではその道を自分でふさいでしまいます。</p>
+  <div class="fig">
+    <img src="https://arxiv.org/html/2612.07395v1/lookahead_timeline.svg" alt="KV キャッシュオフロード下での層 n のデコードタイムライン: ルックアヘッドなしとありの比較">
+    <p class="cap">(a) ルックアヘッドなしでは indexing と KV ロードが層 n のクリティカルパス上に乗る。(b) 2 層ルックアヘッド (層 n-2 の pre-MoE 状態から) では両方が先行層の実行と重なる。<br>図の出典: arXiv:<a href="https://arxiv.org/abs/2612.07395" target="_blank" rel="noopener">2612.07395</a> Figure 4。</p>
+  </div>
+  <p>素朴な実装では、各層のインデックススコアリングとホスト→デバイス転送が<b>その層自身のクリティカルパス上</b>に乗ります。MSA2 は「層 $n$ の Index Branch が、層 $n$ 自身の入力ではなく、より早い層の隠れ状態を読む」という<b>2 層ルックアヘッド</b> ($m{=}2$) を導入します (indexer のパラメータ自体は層 $n$ 自身のもの。読む対象だけを早い層のものに変えます)。具体的には、層 $n{-}2$ の<b>MoE 前・attention 後の残差状態</b>を使います。これにより 2 つの MoE ブロックと 1 つの attention ブロック分のスケジューリング窓が開き、ホスト→デバイスのプリフェッチをコピーエンジンで先行層の実行と完全に重ねられ、indexer 計算自体も MoE/エキスパート並列通信と重ねられます。</p>
+  <div class="warn">
+    <b>なぜ「選択結果をそのまま使い回す」のではないのか。</b>学習なしでの観測では、層間の top-k 重なり (overlap_layer) は 32K 文脈長で 60% 超を保ちますが、<b>これをそのまま次層の選択として流用すると複数キー検索の精度がほぼゼロに崩壊します</b>。一方、層 $n$ の自前の Index Branch で早い層の隠れ状態を処理する (ルックアヘッド方式) 場合の重なり (overlap_lookahead) は大半の層で 80% 超を維持します。つまり「重なりが大きいから使い回せる」わけではなく、重なり率という指標だけでは精度への影響を測れない、ということをこの 2 つの観測は示しています。
+  </div>
+  <p>学習なしでのダウンストリーム品質は、RULER-32K の多重キー検索が「ルックアヘッドなし」の <b>81.80%</b> から $m{=}1$ で <b>74.80%</b>、$m{=}2$ (pre-MoE) で <b>70.20%</b> まで下がる一方、エージェント軌跡のバイト PPL や RULER-32K QA2、SWE-bench Verified はほぼ変化しません。これは<b>ルックアヘッド距離を伸ばすほど検索精度が下がる</b>というトレードオフが実在することを示しており、$m{=}2$ は「2 層分のスケジューリング窓を確保しつつ劣化を抑えられる妥協点」として選ばれています (本ページ 12 章で詳述)。訓練途中 (14.5K イテレーション) でルックアヘッドに切り替えても損失スパイクは生じず (平均 +0.002 のみ)、RULER-128K の多重キー検索は 17.5K イテレーションで <b>99.8%</b> に達し、no-lookahead ベースラインを上回りました。</p>
+</section>
+
+<section id="s6">
+  <h2><span class="num">6</span>Softmax Pool による index-key 圧縮</h2>
+  <p class="lead">疎注意とルックアヘッドは Main Branch の計算と HBM 常駐を選択ブロックに制限しますが、Index Branch は依然として<b>履歴全体をスキャンして全候補ブロックをスコアリングする必要</b>があります。</p>
+  <div class="warn">
+    <b>長文脈では indexer 自身が重くなる。</b>prefill 全体に占める indexer の計算時間の割合は、64K 文脈で <b>16.6%</b> から、1008K (約 100 万) 文脈では <b>66.0%</b> まで急増します。疎注意で Main Branch を軽くしても、Index Branch が全履歴を見続ける限り、長文脈側では indexer がボトルネックに回ります。
+  </div>
+  <div class="fig">
+    <img src="https://arxiv.org/html/2612.07395v1/index_compression_strategy.svg" alt="Softmax Pool と窓レベル KL 訓練による index-key 圧縮">
+    <p class="cap">(a) 4 トークン窓内で一様平均プーリング (AvgPool) が顕著キーを希釈するのに対し、Softmax Pool は学習可能なプローブで窓スコアを保持する。(b) ローカルブロックを除外し、検出済み Main Branch 教師が softmax 後にプールして圧縮された生徒を窓レベル KL で指導する。<br>図の出典: arXiv:<a href="https://arxiv.org/abs/2612.07395" target="_blank" rel="noopener">2612.07395</a> Figure 8。</p>
+  </div>
+  <p>素朴な一様平均プーリング (AvgPool) では、ブロック内の注意が少数の顕著なトークンに集中する (中間〜深い層で特に顕著) ため、顕著なキーを周囲の非顕著なキーで希釈してしまい、スコアリコールを大きく損ないます。MSA2 は<b>学習可能な軽量プローブクエリ</b> $\hat q$ を使う <b>Softmax Pool</b> を導入し、4 トークンの窓ごとにこのプローブとのアテンションで重み付き和を取ってキーを圧縮します。これは一様プーリング ($\|\hat q\|{=}0$) とアテンション整合重み付け ($w_g{\approx}p_g$) の間を補間するパラメータ化で、$\hat q$ をキャリブレーション用クエリの平均で初期化すると、学習前から非圧縮ベースラインに近い精度が得られます (training-free)。</p>
+  <p>窓レベルの KL 訓練では、ローカルブロック (現在のクエリを含む窓) を教師・生徒双方の分布から除外して未来情報の混入を防ぎ、教師側は softmax 後に窓内で確率を合算、生徒側は softmax 前にキーを圧縮する非対称な設計です。大規模モデルでの切り替え実験では、4 倍圧縮への切り替え時に LM 損失は一時的な軽微な乱れのみで、256K/512K のロングコンテキストベンチマーク (RULER-256K/512K, LongBio-512K) も切り替え直後に一時的に下がりますが、<b>約 420B 訓練トークンで切り替え前水準に回復・凌駕</b>します。ただしこの圧縮は固定窓方式のため、単一トークン検索対象が 4 トークン窓内のどの位置にあるかに依然として敏感で、Appendix F では 4 トークン周期の精度変動が実証されています (詳しくは本ページ 12 章の限界を参照)。</p>
+</section>
+
+<section id="s7">
+  <h2><span class="num">7</span>カーネルと MagiSparse</h2>
+  <p class="lead">設計を実際の速さに変える部分です。4 つのカスタムカーネルと、長文脈学習向けのコンテキスト並列フレームワークが要ります。</p>
+  <table>
+    <tr><th>カーネル</th><th>やること</th></tr>
+    <tr><td>Sparse Attention (forward)</td><td>選択された論理 KV ブロックをオンチップの計算タイルに集約する「sparse gather」を使い、softmax を QK^T および直前タイルの PV 累積と重ねてパイプライン化する</td></tr>
+    <tr><td>Sparse Attention (backward)</td><td>Q-outer/KV-inner 反復で、保存した正規化統計からアテンション確率を再計算し dQ をチップ上で累積。KV の勾配はレジスタにロードし、スレッド所有権を変えずに FP32 要素をベクトル化アトミック更新できる「fake accumulator layout」でグローバル更新する</td></tr>
+    <tr><td>Top-k</td><td>スコアを FP16 で計算し、16 ビットのスコアコードと 16 ビットのブロック ID を 1 つの 32 ビットキーにパックして候補保存・トラフィックを削減。サンプリングに基づく閾値フィルタリングで事前に候補を絞る</td></tr>
+    <tr><td>Sparse KL Loss</td><td>1 クエリ単位で保持ブロックを走査し Main Branch と indexer のスコアを再計算、各 indexer ヘッドに割り当てられたクエリヘッドで教師確率を平均する融合カーネル</td></tr>
+  </table>
+  <div class="fig">
+    <img src="https://arxiv.org/html/2612.07395v1/sparse-attention-relative-to-msa-v1.svg" alt="QSA、GLM DSA、DeepSeek-V4-Pro CSA、MSA、MSA2 の相対スパース注意カーネル TFLOP/s">
+    <p class="cap">QSA・GLM DSA・DeepSeek-V4-Pro の Compressed Sparse Attention (CSA)・MSA・MSA2 の、BF16 学習と FP8 推論ワークロードにわたる相対スパース注意カーネル TFLOP/s (MSA=1 倍基準)。<br>図の出典: arXiv:<a href="https://arxiv.org/abs/2612.07395" target="_blank" rel="noopener">2612.07395</a> Figure 13。</p>
+  </div>
+  <h3>MagiSparse — 長文脈学習向けのコンテキスト並列</h3>
+  <p>MSA2 は KV ヘッドが 1 本しかないため、コンテキスト並列 (CP) が KV 複製型テンソル並列より効率的です。そこで <a href="https://github.com/SandAI-org/MagiAttention" target="_blank" rel="noopener">MagiAttention</a> (公開 OSS) の上に、indexer-sparse-KL パターン専用の CP フレームワーク <b>MagiSparse</b> を構築しました。因果マスク下での連続シャーディングは負荷の不均衡を招くため、チャンクベースの CP ディスパッチャで均等なトークン予算を確保し (CP0/CP1 がそれぞれ <b>360 クエリトークン・45,180 個の有効な因果 query-key ペア</b>を受け持つ均衡化を達成)、Index Branch と Main Branch それぞれの計算段階で<b>遠隔の履歴に依存しない部分</b>を使って通信と計算を重ねます。</p>
+  <div class="key">
+    <b>数字で見た通信削減。</b>512K トークンの学習バッチでは、可変長因果マスクでの通信クリッピングにより、全シーケンス all-gather 比 <b>68.7%</b> の KV トークン削減。さらに 2 段階/3 段階の階層的ノード間交換で、ノードレベル集約がノード間トラフィックをさらに <b>77.2%</b> 削減 (ランクあたり平均 <b>135.8K→31.0K</b> の KV トークン)。クリティカルパス上のピーク (NIC あたり最大値) は直接交換の <b>266.9K</b> から、2 段階で <b>51.4K</b> (<b>80.8%</b> 減)、3 段階でさらに <b>39.2K</b> (直接交換比 <b>85.3%</b> 減) まで圧縮されます。
+  </div>
+</section>
+
+<section id="s8">
+  <h2><span class="num">8</span>ハードウェアとの co-design — 演算強度と指数関数</h2>
+  <p class="lead">本ページ 3 章 (Main Branch の頭数比・頭 dim) の設計判断は、次の 2 本の式から逆算されています。KV 共有やブロックサイズは、この式とは別の分析 (逆伝播の反復順序、選択とタイルの粒度分離) から決まります。導出そのものは原論文に譲り、ここでは<b>何を測ってどんな数字が出たか</b>だけを示します。</p>
+  <div class="math">
+    <span class="c"># 演算強度 (GQA グループサイズ G が大きいほど、KV 読み出しあたりの行列演算が増える)</span><br>
+    F_MMA / IO  ≈  2 G (d_h + d_v) / s_KV<br>
+    <span class="c"># MMA-to-exponential 比 (頭 dim が大きいほど、指数関数 1 回あたりの行列演算量が増える)</span><br>
+    N_exp = H_q · N · k · B<br>
+    F_MMA / N_exp = 2 (d_h + d_v)
+  </div>
+  <p>この 2 式から、MSA2 は $G{=}128$ (MQA)、頭 dim $256$ を選びます。KV 共有については、逆伝播の反復順序 (Q-outer/KV-inner か KV-outer/Q-inner か) によって、どの勾配をグローバルに集約する必要があるかが変わることを分析し、<b>大きな GQA グループと小さい論理ブロックの組み合わせでは Q-outer 反復が繰り返しメモリトラフィックを減らせる</b>ことを示しています。KV を共有 (単一テンソル化) すると、FP32 の dK/dV アトミック更新トラフィックが $d_h/(d_h+d_v)$ 倍に減ります。</p>
+  <div class="key">
+    <b>KV ブロックサイズも独立した軸。</b>論理選択ブロック (16 トークン) と計算タイル粒度を分離することで、<b>精細な選択を保ちつつ大きな行列タイルを使えるように</b>しています。1M 文脈でも 16 トークンブロックなら top-k 候補数は <b>65,536 個</b>で、ID は 16 ビットに収まります (本ページ 7 章の Top-k カーネルも「16 ビットスコアコード + 16 ビットブロック ID」という、同じ 16 ビットという桁を使う設計です)。
+  </div>
+  <p>この章の設計原則をまとめると、「少ないトークンを選ぶこと」自体は速さを保証しない、という出発点から、<b>QKV の頭数比・頭 dim は演算強度と MMA-to-exponential 比という 2 つの実測指標から、KV 共有は逆伝播の反復順序の分析から、KV ブロックサイズは選択粒度と計算タイル粒度の分離から</b>、それぞれ個別に逆算した、という流れになります。</p>
+</section>
+
+<section id="s9">
+  <h2><span class="num">9</span>MiniMax-M4 でどう使われているか</h2>
+  <p class="lead">MiniMax-M4 技術報告書 (4.2 節) の記述によれば、MSA2 は M4 の<b>全注意層</b>に採用されています。</p>
+  <table>
+    <tr><th>項目</th><th>M4 での値</th></tr>
+    <tr><td>総パラメータ / 活性化パラメータ</td><td>2.74T / 66B (1 トークンあたり、<b>活性化パラメータは M4 の GitHub README より</b>)</td></tr>
+    <tr><td>層数</td><td>68 層。隠れ次元 7,168。最初の 4 層は dense (MoE ではない通常の FFN)</td></tr>
+    <tr><td>Main Branch</td><td>クエリヘッド 128・単一 KV ヘッド (頭 dim 256)。ブロックサイズ 16、クエリあたり <b>2,048 トークン</b>取得</td></tr>
+    <tr><td>Index Branch</td><td>クエリヘッド 16・単一キーヘッド (頭 dim 128)</td></tr>
+    <tr><td>ルックアヘッド</td><td>MSA2 自体は全注意層が採用。そのうち<b>最初の 2 層だけが indexer ルックアヘッドを省略</b> (遡る先の層が無いため)</td></tr>
+    <tr><td>MoE</td><td>384 個のルーテッドエキスパート (top-4 ルーティング) + 共有エキスパート 1 個。FFN 中間サイズ 5,120</td></tr>
+    <tr class="hl"><td>KV キャッシュ</td><td>MiniMax-M3 比で<b>トークンあたり・層あたり 4 倍削減</b> (技術報告書 2.1 節)</td></tr>
+  </table>
+  <p>Main Branch のブロックサイズ 16・クエリあたり 2,048 トークン取得は MSA2 論文の $B{=}16, k{=}128$ に、Index Branch の 16 クエリヘッド・頭 dim 128 は論文の $H_I{=}16, d_I{=}128$ に整合する値です。最初の 2 層だけルックアヘッドを省くのは、3.3.1 節の式 14 で $n \lt m$ となる場合 (遡る先がまだ存在しない) に対応する処理です。</p>
+</section>
+
+<section id="s10">
+  <h2><span class="num">10</span>既存の疎注意ノードとの違い</h2>
+  <p class="lead">MSA2 の著者ら自身が論文の Related Works で整理している位置づけです。05 章で見た <a href="./attn-dsa.html">DSA / CSA・HCA / CSA2 / NSA / MoBA</a> とあわせて読んでください。</p>
+  <p>疎注意は「indexer (選択) + Main 分岐 (選択範囲での厳密注意)」の 2 要素を共通に持つと整理されており、MoBA・NSA・DSA・MSA (v1) は、位置で固定する Longformer 型とは異なる<b>入力依存選択</b>の系譜としてまとめて位置づけられています。MSA2 もこの系譜の延長にあります。</p>
+  <table>
+    <tr><th>系譜</th><th>代表例</th><th>やっていること</th></tr>
+    <tr><td>indexer 計算量削減</td><td>QSA (Qwen3.8-Flash-Next)、HISA (LongCat)</td><td>QSA はインデックスキーを系列方向に圧縮、HISA はプールしたキーで候補領域を先に絞ってからトークンスコアリング</td></tr>
+    <tr><td>indexer 再利用</td><td>IndexCache (GLM-5.2 の IndexShare)、PIVOT</td><td>層をまたいだ選択インデックスの再利用、近傍クエリ間でのプロキシスキャン共有</td></tr>
+    <tr class="hl"><td>KV キャッシュ削減</td><td>CSA (DeepSeek-V4/V4-Pro)、HySparse2、DeepSeek-V4.1-Flash (CSA2)</td><td>CSA は KV 系列を圧縮し<b>shared-KV MQA も使用</b>。HySparse2 は層をまたぐ KV 共有。V4.1-Flash は層をまたぐ KV 共有と後段 indexer 向け候補プール共有の両方を組み合わせる</td></tr>
+  </table>
+  <div class="warn">
+    <b>「MQA か MLA か」という単純な対立ではありません。</b>MSA2 の Related Works 自身が、DeepSeek-V4 の CSA も <b>shared-KV MQA を使用している</b>と書いています (05 章で見た CSA/HCA の土台である MLA の低ランク圧縮と、この shared-KV MQA は別の層で組み合わさっていると読めます)。MSA2 がこの系譜に対して自分で挙げている差別化点は、<b>「index キー系列圧縮」と「shared-KV MQA」を併用し、かつ 1 層内の全クエリヘッドが単一の選択ブロック集合を共有する</b>という組み合わせ方であって、「MQA を使うこと」単体ではありません。
+  </div>
+  <p>この系譜 (CSA2・IndexShare・HySparse2) に共通するのは<b>層をまたいで KV や選択結果を再利用する</b>という方向ですが、MSA2 はこの軸を採りませんでした。根拠になっているのは 2 つの別々の観測です。1 つは、<b>MSA2 自身の小規模アブレーション</b>で、層をまたぐ KV 共有 (「Layer Share」という MSA2 内の設計候補) が頭削減・層内 KV 共有の組み合わせに一貫して劣ったこと (本ページ 3 章)。もう 1 つは、<b>層間の top-k をそのまま次層の選択として流用する実験</b> (本ページ 5 章) で、重なり率自体は高くても複数キー検索の精度がほぼゼロに崩壊したこと。<b>どちらも MSA2 自身の内部での比較</b>であり、CSA2 や IndexShare という他システムを実測して劣っていると示したものではありません。MSA2 はこの 2 つの観測を踏まえて、「層をまたいで使い回す」のではなく「<b>自前の indexer で、早い層の隠れ状態から毎回選び直す</b>」という道 (本ページ 5 章のルックアヘッド) を選んでいます。
+  </p>
+  <p>indexer のクリティカルパス回避という系譜には、カーネル/システム系譜として <b>HiSparse</b> (層をまたぐ選択共有) と <b>SparDA</b> (次層の選択を予測する Forecast 射影) が挙げられています。MSA2 のルックアヘッドは<b>この HiSparse に着想を得たもの</b>として位置づけられており、「後の層の top-k ブロックインデックスを現在の層の実行中に計算する」という設計だと説明されています (これは HiSparse 自体の仕組みの説明ではなく、HiSparse に着想を得た MSA2 自身のルックアヘッド設計の説明です)。</p>
+</section>
+
+<section id="s11">
+  <h2><span class="num">11</span>結果の数字</h2>
+  <p class="lead">比較対象・ハードウェア・条件を揃えて読みます。</p>
+  <table>
+    <tr><th>指標</th><th>何と比べたか</th><th>数字</th><th>ハードウェア</th></tr>
+    <tr><td>カーネル TFLOP/s (BF16 forward)</td><td>MSA (v1) 比</td><td><b>3.98 倍</b></td><td>原文は「modern GPUs」とのみ記載。具体的な型番 (H100/B200 等) は本文に明記されていない</td></tr>
+    <tr><td>カーネル TFLOP/s (BF16 backward)</td><td>MSA (v1) 比</td><td><b>1.54 倍</b></td><td>同上</td></tr>
+    <tr><td>カーネル TFLOP/s (FP8 prefill)</td><td>MSA (v1) 比</td><td><b>4.48 倍</b></td><td>同上</td></tr>
+    <tr class="hl"><td>カーネル TFLOP/s (FP8 decode)</td><td>MSA (v1) 比</td><td><b>8.00 倍</b></td><td>同上</td></tr>
+    <tr><td>4 ワークロード中の順位</td><td>QSA・GLM DSA・DeepSeek-V4-Pro CSA・MSA を含む比較</td><td><b>全 4 ワークロードで最高スループット</b></td><td>同上</td></tr>
+    <tr><td>Main Branch KV キャッシュ</td><td>MSA (v1) 比 (MiniMax-M4 実装)</td><td><b>1/4 に圧縮</b></td><td>MiniMax-M4 実機配備</td></tr>
+    <tr><td>KV 通信量 (512K 学習バッチ)</td><td>全シーケンス all-gather 比</td><td><b>68.7% 削減</b> (さらにノード間で 77.2% 追加削減)</td><td>ハードウェア型番は本文に記載なし</td></tr>
+  </table>
+  <p>モデル品質面では、各設計変更 (shared-KV MQA 化、rotary-free value 化、exp-free indexer 化、ルックアヘッド導入、4 倍 index-key 圧縮) それぞれについて小規模/大規模アブレーションで一般ベンチマーク・RULER 長文脈検索・perplexity が<b>同等以上</b>であることを確認したと報告されています。つまり「品質を犠牲にせずハードウェア効率を上げる」というねらいは、<b>カーネル単体の実測倍率</b>と<b>MiniMax-M4 という frontier スケールでの実配備</b>の両方で裏付けられていますが、カーネル比較の GPU 型番は本文からは特定できません。</p>
+</section>
+
+<section id="s12">
+  <h2><span class="num">12</span>限界</h2>
+  <p class="lead">著者自身が明記した限界と、読んで気づいた限界を分けます。</p>
+  <div class="warn">
+    <b>著者が書いた限界。</b>(1) <b>6 節 Outlook</b>: 固定窓の index-key 圧縮 (Softmax Pool) は、単一トークン検索対象が窓内のどの位置にあるかに依然として敏感で、境界に頑健または内容適応的な圧縮方式が今後の課題として明記されている。(2) <b>3.3.2 節</b>: ルックアヘッド距離 $m$ を大きくするほど学習なしでの検索精度低下 (RULER-32K MK) が大きくなるというトレードオフがあり、$m{=}2$ は「2 層分のスケジューリング窓を確保しつつ劣化を抑えられる妥協点」と位置づけられている。(3) <b>4.3.3 節</b>: ゼロ冗長な KV 通信 (top-k 選択の和集合だけを送る方式) は追加で 10.9% の通信量削減が可能だが、「CPU と GPU の同期を各層で避けるための複雑なデバイス起動型通信カーネルが必要」として、より単純なマスクベースのクリッピングを採用している。
+  </div>
+  <p>読んで気づいた限界: 4.2.4 節のカーネル性能比較 (Figure 13) で使用した GPU の具体的な型番が本文中に明記されておらず、「modern GPUs」という一般的な記述にとどまる。ハードウェア効率の数式的議論は主に NVIDIA 系の MMA (行列演算ユニット)・SFU という前提で組み立てられており、他アーキテクチャでの成立性は本文からは確認できない。評価されているモデル規模は小規模アブレーションモデルと大規模モデル (68 層、MiniMax-M4 と同一構成と推測されるもの) の 2 種類が中心で、その中間規模での挙動検証は見当たらない。MSA2 の完全 KV オフロード (HBM からホスト/SSD へ) について、実際のエンドツーエンドのデコードレイテンシや SSD 帯域の実測は本文になく、「ルックアヘッドがオフロードを可能にする」という設計上の主張にとどまる。</p>
+  <div class="key">
+    <b>コードの公開状況。</b>MSA2 自体のカーネル・MagiSparse のコードは、本文・参考文献のどこにも直接の公開リンクが見当たりません。参考文献中の <a href="https://github.com/MiniMax-AI/MiniMax-M4" target="_blank" rel="noopener">github.com/MiniMax-AI/MiniMax-M4</a> は MSA2 を採用したモデル自体へのリンクで、MiniMax-M4 の重みは README によれば「<b>近日公開予定</b>」の段階です。一方、MSA2 が基盤として使っている <a href="https://github.com/SandAI-org/MagiAttention" target="_blank" rel="noopener">MagiAttention</a> (本ページ 7 章参照) は<b>既に公開されている OSS</b>で、MagiSparse はこれを拡張したものと明記されていますが、MagiSparse 自体の差分コードは別途公開されていません。
+  </div>
+</section>
+
+<section id="s13">
+  <h2><span class="num">13</span>まとめ</h2>
+  <table>
+    <tr><th>論点</th><th>要点</th></tr>
+    <tr><td>骨格</td><td>前作 MSA の 2 分岐 (Index Branch で top-k ブロックを選び、Main Branch で厳密注意) を維持</td></tr>
+    <tr><td>Main Branch</td><td>GQA → shared-KV MQA (128 クエリヘッド・単一 KV ヘッド・頭 dim 256)。rotary-free value で低精度の数値的脆さを回避。KV キャッシュは MSA 比 1/4</td></tr>
+    <tr><td>Index Branch</td><td>16 ヘッドの exp-free マルチヘッド indexer (max-over-heads, max-within-block)。共有 LSE による KL 訓練で大規模学習を安定化</td></tr>
+    <tr><td>ルックアヘッド</td><td>層 n-2 の pre-MoE 隠れ状態を読む 2 層ルックアヘッドで、indexing と KV ロードをクリティカルパスから外す</td></tr>
+    <tr><td>index-key 圧縮</td><td>Softmax Pool (学習可能プローブ) で 4 トークンを 1 本に圧縮し、長文脈での indexer 支配を抑える</td></tr>
+    <tr><td>ハードウェアとの co-design</td><td>演算強度 $F_{\text{MMA}}/\text{IO}{\propto}G$、MMA 対指数関数比 $F_{\text{MMA}}/N_{\text{exp}}{\propto}2(d_h{+}d_v)$ の 2 式から $G{=}128$・頭 dim 256 を逆算</td></tr>
+    <tr><td>カーネルと並列化</td><td>sparse attention / Top-k / Sparse KL Loss のカスタムカーネルと、MagiAttention 上の CP フレームワーク MagiSparse</td></tr>
+    <tr><td>採用モデル</td><td>MiniMax-M4 (2.74T / 活性 66B、68 層) の全注意層。KV キャッシュは M3 比 4 倍削減</td></tr>
+    <tr class="hl"><td>既存ノードとの違い</td><td>CSA も shared-KV MQA を使うが、MSA2 の差別化点は index キー系列圧縮との併用と 1 層内での選択ブロック共有。層をまたぐ KV・選択結果の再利用 (CSA2/IndexShare 系譜) は、MSA2 自身の内部比較 (Layer Share・選択流用) が振るわず不採用</td></tr>
+    <tr><td>結果</td><td>MSA 比でカーネル TFLOP/s が BF16 forward 3.98 倍・FP8 decode 8.00 倍。GPU 型番は本文に明記なし</td></tr>
+    <tr><td>限界</td><td>固定窓圧縮は窓内位置に敏感。MSA2/MagiSparse 自体の公開リンクは見当たらず、M4 の重みは README によれば近日公開予定。基盤の MagiAttention のみ既に公開 OSS</td></tr>
+  </table>
+  <div class="key">
+    <b>結論。</b>MSA2 は「疎にすれば速い」という単純化を退け、<b>Main Branch の頭数比・頭 dim は演算強度と指数関数負荷という 2 つの実測指標から</b>、<b>KV 共有は逆伝播の反復順序の分析から</b>、<b>ブロックサイズは選択粒度とタイル粒度の分離から</b>、それぞれ個別に逆算しました。さらに 2 層ルックアヘッドで indexing と KV ロードをクリティカルパスから外し、Softmax Pool で長文脈での indexer 支配を抑えています。層をまたぐ共有という軸は、MSA2 自身の内部比較 (Layer Share・選択流用の両方) が振るわなかったことを根拠に採らず、代わりに自前の indexer で毎回選び直す道を選びました。
+  </div>
+  <div class="seriesnav">
+    関連する章 ← <a href="./attn-dsa.html">05. DSA — top-k で疎に選ぶ</a> (同じ 2 分岐の骨格、CSA2 の層またぎ共有との対比はこちら)<br>
+    シリーズ目次へ → <a href="./attention-series-index.html">Attention の系統と進化</a>
+  </div>
+  <div class="fn">
+    参考: MSA2 (Lai et al., "MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale", arXiv:<a href="https://arxiv.org/abs/2612.07395" target="_blank" rel="noopener">2612.07395</a>, 2026-12-04)。MiniMax-M4 技術報告書 (<a href="https://github.com/MiniMax-AI/MiniMax-M4/blob/main/docs/MiniMax_M4_Technical_Report.pdf" target="_blank" rel="noopener">PDF</a>、<a href="https://github.com/MiniMax-AI/MiniMax-M4" target="_blank" rel="noopener">GitHub</a>)。前作 MSA (MiniMax-M3 で採用)。基盤の MagiAttention (<a href="https://github.com/SandAI-org/MagiAttention" target="_blank" rel="noopener">GitHub</a>)。関連ノード: DSA (arXiv:<a href="https://arxiv.org/abs/2512.02556" target="_blank" rel="noopener">2512.02556</a>)、CSA/HCA (arXiv:<a href="https://arxiv.org/abs/2606.19348" target="_blank" rel="noopener">2606.19348</a>)、NSA (arXiv:<a href="https://arxiv.org/abs/2502.11089" target="_blank" rel="noopener">2502.11089</a>)、MoBA (arXiv:<a href="https://arxiv.org/abs/2502.13189" target="_blank" rel="noopener">2502.13189</a>)。図はすべて原論文 (arXiv:2612.07395v1) の Figure 1・4・8・13 を直接参照。<br>
+    注意: 本ページは原論文と MiniMax-M4 技術報告書の記述に基づく。MSA2/MagiSparse のカーネル実装自体の公開リンクは見当たらず、図以外のアニメーションや体験デモはこのページには含まれない。
+  </div>
+</section>
+
+</main>
+<footer style="text-align:center;color:var(--sub);font-size:13.5px;padding:24px">
+  <a href="https://github.com/littlemex/explainers" target="_blank" rel="noopener">GitHub: littlemex/explainers</a>
+</footer>
+<script>window.MathJax={tex:{inlineMath:[['$','$'],['\\(','\\)']],displayMath:[['$$','$$'],['\\[','\\]']]}};</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</body>
+</html>
