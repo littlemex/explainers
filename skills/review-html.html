@@ -28,7 +28,7 @@
   h2{color:var(--g1);font-size:19px;margin:0 0 12px;border-left:6px solid var(--g3);padding-left:12px}
   h3{color:var(--g1);font-size:16px;margin:16px 0 6px}
   p{margin:0 0 10px}
-  ul{margin:6px 0 4px;padding-left:22px}
+  ul,ol{margin:6px 0 4px;padding-left:22px}
   li{margin:4px 0}
   code{background:#eaf5ef;border-radius:5px;padding:1px 7px;font-size:13.5px;color:var(--g1);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
   pre{background:var(--code);color:#e6f3ec;border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:13.5px;line-height:1.7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -47,6 +47,9 @@
   .lose{color:var(--img)}
   .callout{background:#fdf6e8;border:1px solid #e8d6a8;border-left:6px solid var(--warn);
     border-radius:10px;padding:14px 18px;margin:12px 0;font-size:14.5px;color:#5c4a1e}
+  .fig{margin:14px 0;text-align:center;background:#fbfdfc;border:1px solid var(--line);border-radius:12px;padding:14px}
+  .fig svg{max-width:100%;height:auto}
+  figcaption{font-size:13.5px;color:var(--sub);margin-top:8px}
   footer{text-align:center;color:var(--sub);font-size:13.5px;padding:24px}
   footer a{color:var(--g2)}
 </style>
@@ -121,6 +124,7 @@ python3 harness/build_review.py --files draft.md notes.md --title "draft" --open
     <table>
       <tr><th>パック</th><th>見るもの</th></tr>
       <tr><td><code>common</code></td><td>どの成果物にも効く規律。段落中の手動改行、bash 3.2 で壊れる書き方、失敗を隠す <code>export VAR="$(cmd)"</code>、5xx でも 0 を返す <code>curl -s</code>、読者向け文書の開発経緯、環境固有値、既存の失敗を通過扱いにしないこと。文章については、項目の最初に何のための何の話かを言う、抽象語ではなく誰が何をすると何が起きるかを書く、簡潔と圧縮を取り違えない、設計判断は背景・決定・比べた方向とその利点・代償の順で書く、元の実装と作者を評価しない、手元の環境の範囲を全体のように書かない、実装に触れる項目はファイルと行とコードを添える、コメントはコードから読めない意図だけ、PR は README と実装に無いことだけ、他人の文書は構造を保って改訂する。ブログや記事から例やコードへのリンクは、main ではなく commit 固定にする。<code>AIR</code> は Opus 5.5・GPT-6 Sol・Astra に独立に投げる AI レビューのこと</td></tr>
+      <tr><td><code>direction</code></td><td>そもそも論 (DIR-00〜DIR-18)。自動のレビューには混ぜず、人だけが読む別ページで見る観点で、詳しくは次の節で説明する</td></tr>
       <tr><td><code>distributed-ai</code></td><td>EKS と Ray と GPU のリファレンス。暗黙のインフラ前提、禁止ではなく在庫として書かれた配置、未設定変数で崩れるレンダリング、成果物から読み戻していない数値。そのバージョンをリポジトリが抱えるべきか、バージョンは直書きせず既定値つきのパラメータにする、参照が無い列挙は置かない、README が渡す方法のサイズ上限に収める。依存を 1 つ上げる更新は、組で動く仲間のピンも一緒に上げ、その例の Dockerfile でビルドして自分のコードを動かして確かめる。重みを置く hostPath は <code>Directory</code> にして空き容量を先に確かめる、適用の前に <code>--dry-run=server</code> で API に検査させる、構成の切り替えは GPU の空きと検査を通してから古いものを消す、共有の Dockerfile を変えるときは使う例を全部挙げて確かめる、router と負荷をかける側の置き場所を書く (DA-55〜DA-61)</td></tr>
       <tr><td><code>ml-measurement</code></td><td>測定が主張を支えているか。公式 eval だけを真実とする、比較の前に較正する、run 数を揃える、ノイズ床を統計量の一部として扱う、選択に耐える下限、スループットに生成器の飽和と席数を添える。engine に自動で決めさせる設定は役割ごとに確かめ、動いたと書くのは試した構成だけにする、補強の前に取った検証の行は取り直すか明記する、engine の転送時間は経路だけを測るベンチマークの帯域と比べる (ME-35〜ME-37)</td></tr>
       <tr><td><code>gpu-comm</code></td><td>GPU どうしの通信 (NVSHMEM、NCCL、EFA) の文書とコード。関数が戻ったこととデータが届いたことを分ける、既定の通信路と指定が要る通信路を分ける。NCCL のプラグインが読まれたことは、動いたことではなく <code>NET/OFI</code> のログの行で確かめる (名前が合わないと警告なしでソケットに落ちる)。EFA の GDA のような新しい経路は、要る機能が提供側の対応表にあるかと、ノードのドライバの設定を誰が管理しているかを先に確かめる (GC-15、GC-16)</td></tr>
@@ -130,6 +134,79 @@ python3 harness/build_review.py --files draft.md notes.md --title "draft" --open
       <tr><td><code>review-meta</code></td><td>何を見るかではなく、どう問うか。この変更は主張する指摘に答えているか。その数値はどう測ったか。読者にこの段落は要るか。それは環境の性質か成果物の性質か。その質問は修正ではなく説明を求めていないか。担当に任せた調査の結論は、ビルドの定義の既定値ではなく、動いている成果物の中身で裏を取る (RM-28)</td></tr>
       <tr><td><code>upstream</code></td><td>他者が保守する上流の OSS に、見つけた問題を issue で報告し、確かめた変更を PR で見せるときの進め方。報告と変更を分けて互いに指す、マージを頼まない変更は題に [Draft, not for merge] と付けて目的を最初に書く、出す前に上流の最新で再現するか・もう直っていないかを確かめる、変更は既定では挙動を変えず無効のときの代償も測る、他の道とそれぞれで失うものを並べる、代償は別の項にまとめる、まれな経路を増やした build で正しさを示す、観測していない仕組みは引き金と呼び、その処理だけを外した対照で確かめる。各観点に学んだ実例の issue と PR を付け、事例が出るたびに足していく。出す前に「設定で変えれば済む」と返されないだけの理由と、再現する試験とログを揃える (UP-17)</td></tr>
     </table>
+  </section>
+
+  <section>
+    <h2>そもそも論は人だけが読む別ページで見る (direction パック)</h2>
+    <p>ここまでの注釈つきの差分が答えるのは「この変更は正しいか」である。もう一つ、別の問いが要る。「そもそもこの方向で合っているか」という、そもそも論である。方向性の良し悪しは、メンテナーが何を考えているか、過去にどんな議論があったか、そのソフトウェアの正しい持ち主がどこかといった、コードの外にある事情で決まることが多い。だからこの観点だけは自動の検査に混ぜず、<code>direction</code> パックとして人だけが読む別のページに分けてある。</p>
+    <h3>なぜ自動のレビューから外すか</h3>
+    <p>自動のレビューがそもそも論で立ち止まると、中身の確認やテストを流すところまで進めなくなる。それに、コードの外にある事情は人のほうが速く正しく判断できる。だから自動のレビューは「方向は合っている」という前提で中身だけを見て、方向そのものは人が持つこのページで見る。</p>
+    <h3>見る順番は固定する (DIR-00 から)</h3>
+    <ol>
+      <li><b>DIR-00 背景</b>: その PR を読むのに要る前提知識を、知らない人に向けて「それは何で、何のためにあり、変えると何が起きるか」の順で書く。関係や構成は図で見せ、値の根拠は持ち主の公式文書にする。</li>
+      <li><b>DIR-01・DIR-02 なぜ</b>: PR が何をしたいかを自分の言葉で一文に言い直し、その困りごとが PR の対象の環境で本当に起きるかを確かめる。</li>
+      <li><b>DIR-03 実装</b>: 実装が目的のために足した仕組みを、ファイルごとではなく仕組みの名前で並べる。増えた仕組みの数がそのまま、後で保守する量になる。</li>
+      <li><b>DIR-09 選択肢</b>: 何もしない・既存のものを広げる・新しく作る・持ち主に頼む、のうち当てはまるものを少なくとも 3 つ並べ、利点と代償をそろえて比べる。PR が選んだ案にも必ず利点を書く。</li>
+      <li><b>DIR-04〜DIR-18 指摘</b>: ここまでの準備ができてから初めて、そもそも論の指摘を書く。良い点を先に挙げ、指摘は断定ではなく質問と代案の形にする。</li>
+    </ol>
+    <h3>よく見つかるおかしさの例</h3>
+    <ul>
+      <li><b>再発明 (DIR-04)</b>: 既にある仕組み A を、B〜E の組み合わせで作り直していないか。同じ役目の仕組みが二つあると、片方だけ直る、どちらを使うか毎回迷う、という保守の費用がずっと続く。</li>
+      <li><b>持ち主 (DIR-05)</b>: AWS や上流が配って保守しているもの (EFA installer、NCCL、DLAMI、EKS add-on など) を、自前でビルドしたりフォークしたりして抱えていないか。抱えると、更新も脆弱性への対応も問い合わせ先も、こちらが全部引き受けることになる。</li>
+      <li><b>複製 (DIR-06)</b>: 既存のファイルを丸ごと複製して選択肢を増やしていないか。違いが数行なら、以後の修正が複製の数だけ要るようになる。</li>
+      <li><b>入力 (DIR-07)</b>: 一つの入力に二つの意味を載せていないか。例えばインスタンスの型の一覧に構成の違いを混ぜると、その値はもう実在する型を指さなくなる。</li>
+      <li><b>既定値 (DIR-10)</b>: 既定値が、持ち主の推奨する構成と合っているか。推奨される構成が選択肢 (opt-in) 側、推奨されない構成が既定側になっていないか。</li>
+      <li><b>公開したもの (DIR-12)</b>: 公開した URL や利用者が選ぶ値は、後で消しにくい。利用者がブックマークやスクリプトで持ち続けるので、増やす前に何個増えるかを数えて考える。</li>
+    </ul>
+    <div class="fig">
+<svg viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="direction ページを書く順番と、承認して投稿するまでの 6 段階の流れ">
+  <defs>
+    <marker id="darrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0f5132"/>
+    </marker>
+  </defs>
+  <style>
+    .dstep{fill:#ffffff;stroke:#43b581;stroke-width:2;rx:10;}
+    .dstep.human{fill:#fdf6e8;stroke:#b07d2b;}
+    .dtxt{font-family:-apple-system,"Hiragino Kaku Gothic ProN",sans-serif;font-size:15px;fill:#12211a;}
+    .dno{font-family:ui-monospace,Menlo,monospace;font-size:13px;fill:#198754;font-weight:700;}
+    .darrow{stroke:#0f5132;stroke-width:2.5;marker-end:url(#darrow);}
+  </style>
+
+  <rect class="dstep" x="40" y="10" width="560" height="56"/>
+  <text class="dno" x="58" y="32">DIR-00</text>
+  <text class="dtxt" x="58" y="52">背景: 用語と仕組みを、知らない人向けに図つきで説明する</text>
+  <line class="darrow" x1="320" y1="66" x2="320" y2="82"/>
+
+  <rect class="dstep" x="40" y="84" width="560" height="56"/>
+  <text class="dno" x="58" y="106">DIR-01/02</text>
+  <text class="dtxt" x="58" y="126">なぜ: 目的を言い直し、対象の環境で本当に起きるか確かめる</text>
+  <line class="darrow" x1="320" y1="140" x2="320" y2="156"/>
+
+  <rect class="dstep" x="40" y="158" width="560" height="56"/>
+  <text class="dno" x="58" y="180">DIR-03</text>
+  <text class="dtxt" x="58" y="200">実装: 足した仕組みを、ファイルごとではなく名前で並べる</text>
+  <line class="darrow" x1="320" y1="214" x2="320" y2="230"/>
+
+  <rect class="dstep" x="40" y="232" width="560" height="56"/>
+  <text class="dno" x="58" y="254">DIR-09</text>
+  <text class="dtxt" x="58" y="274">選択肢: 3 つ以上の案を利点と代償でそろえて比べる</text>
+  <line class="darrow" x1="320" y1="288" x2="320" y2="304"/>
+
+  <rect class="dstep" x="40" y="306" width="560" height="56"/>
+  <text class="dno" x="58" y="328">DIR-04〜18</text>
+  <text class="dtxt" x="58" y="348">指摘: 良い点を先に、方向性は質問と代案の形で書く</text>
+  <line class="darrow" x1="320" y1="362" x2="320" y2="378"/>
+
+  <rect class="dstep human" x="40" y="380" width="560" height="80"/>
+  <text class="dno" x="58" y="404">承認 (人だけ)</text>
+  <text class="dtxt" x="58" y="426">人がページを読み、直し、承認して投稿 を押す</text>
+  <text class="dtxt" x="58" y="446">→ 承認ファイルが無い限り、何も GitHub には投稿されない</text>
+</svg>
+    </div>
+    <figcaption>図: direction ページを書く順番は上から下に固定。最後の 1 段だけ色を変えてあり、ここだけは必ず人が押す。</figcaption>
+    <h3>承認してから投稿する流れ</h3>
+    <p>ページそのものは <code>harness/direction_page.py --review review.json --open</code> で作り、<code>~/tmp/review/&lt;owner&gt;-&lt;repo&gt;-&lt;n&gt;-direction.html</code> に書き出す。自動が手を動かすのはここまでで、ポートは開かず何も配信しない。画面を開いたら、裏で <code>harness/post_approved.py wait</code> を動かしたままにしておく。人がページを読み、必要なら文面を直し、<b>承認して投稿</b> ボタンを押すと、そのときの文面とページを作ったときの PR の先端のコミットを入れた <code>review-approval-&lt;owner&gt;-&lt;repo&gt;-&lt;n&gt;.json</code> が <code>~/Downloads</code> に落ちる。待っていた <code>post_approved.py</code> がこのファイルを見つけたら、まず <code>post_approved.py check</code> で中身を確かめ、<code>post_approved.py post</code> で初めて GitHub に投稿する。PR の先端がページを作った後に動いていたら、PR が閉じていたら、あるいは同じ PR に既にこの流れで投稿済みなら、そこで止まる。承認ファイルが無い限り、自動が代わりに投稿することは無い。</p>
   </section>
 
   <section>
