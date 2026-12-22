@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nemotron-Cascade は注意を変えていない — 後学習の RL を 5 段に積む Cascade RL</title>
+<style>
+  :root{
+    --bg:#f4f7f5; --ink:#12211a; --sub:#4a5d54;
+    --g1:#0f5132; --g2:#198754; --g3:#43b581; --g4:#8fd6b4;
+    --card:#ffffff; --line:#d9e5df; --code:#0d2b20;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+    background:var(--bg);color:var(--ink);line-height:1.85;font-size:17px}
+  header{background:linear-gradient(135deg,var(--g1),var(--g2));color:#fff;padding:56px 24px 48px;text-align:center}
+  header .kicker{font-size:14px;letter-spacing:.18em;opacity:.85;margin:0 0 12px}
+  header h1{margin:0 0 12px;font-size:30px;letter-spacing:.02em}
+  header p{margin:0;opacity:.92;font-size:17px}
+  main{max-width:920px;margin:0 auto;padding:24px 20px 80px}
+  .back{display:inline-block;margin:0 0 18px;color:var(--g2);text-decoration:none;font-size:14px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:28px 30px;margin:26px 0;box-shadow:0 2px 14px rgba(15,81,50,.05)}
+  h2{color:var(--g1);font-size:24px;margin:0 0 6px;border-left:6px solid var(--g3);padding-left:14px}
+  h2 .num{color:var(--g3);font-weight:700;margin-right:8px}
+  h3{color:var(--g2);font-size:19px;margin:26px 0 6px}
+  p{margin:12px 0}
+  .lead{color:var(--sub);font-size:15px;margin:0 0 18px;padding-left:20px}
+  .key{background:#eaf5ef;border:1px solid var(--g4);border-radius:12px;padding:16px 20px;margin:18px 0}
+  .key b{color:var(--g1)}
+  .warn{background:#fdf1ec;border:1px solid #f0b6a3;border-radius:12px;padding:14px 18px;margin:16px 0;font-size:15.5px}
+  .warn b{color:#b5401f}
+  .box{background:#f6faf7;border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:16px 0;font-size:15.5px}
+  .box b{color:var(--g2)}
+  .math{background:var(--code);color:#d7f5e6;border-radius:12px;padding:16px 20px;margin:16px 0;
+    font-family:"SF Mono",Menlo,Consolas,monospace;font-size:15px;overflow-x:auto;line-height:1.7}
+  .mj{background:#f3f9f6;border:1px dashed var(--g4);border-radius:12px;padding:6px 16px;margin:16px 0;overflow-x:auto}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14.5px}
+  th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+  th{background:var(--g1);color:#fff}
+  tr:nth-child(even) td{background:#f3f9f6}
+  td.n{font-variant-numeric:tabular-nums}
+  td.y{background:#eaf5ef!important} td.no{background:#fdf1ec!important}
+  .tag{display:inline-block;background:var(--g4);color:var(--g1);border-radius:6px;padding:1px 8px;font-size:13px;font-weight:700}
+  .fn{font-size:14px;color:var(--sub);border-top:1px solid var(--line);margin-top:26px;padding-top:14px}
+  .toc{columns:2;font-size:15px;gap:30px}
+  .toc a{display:block;padding:3px 0;text-decoration:none;color:var(--sub)}
+  .toc a:hover{color:var(--g1)}
+  @media(max-width:600px){.toc{columns:1}header h1{font-size:22px}section{padding:22px 18px}}
+  figure{margin:18px 0}
+  figure svg{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:12px}
+  figcaption{font-size:13.5px;color:var(--sub);margin-top:8px}
+  code{font-family:"SF Mono",Menlo,Consolas,monospace;font-size:.88em;background:#eef4f1;border-radius:4px;padding:0 4px}
+  ul{margin:10px 0;padding-left:24px}
+</style>
+</head>
+<body>
+<header>
+  <p class="kicker">Attention の系統と進化 ・ 第 18 章</p>
+  <h1>Nemotron-Cascade は注意を変えていない</h1>
+  <p>同じ Qwen3 の注意機構の上に、後学習の強化学習 (RL) を 5 段に積む Cascade RL の中身</p>
+</header>
+<main>
+  <a class="back" href="./attention-series-index.html">← Attention シリーズの目次へ</a>
+
+<section>
+  <h2><span class="num">0</span>この記事は何を読み解くのか</h2>
+  <p class="lead">まず正直に言っておきます。Nemotron-Cascade (NVIDIA, arXiv:2512.13607v2, 2026-03 改訂) は、注意機構 (attention) の新しい変種ではありません。土台は <code>Qwen3-8B-Base</code> と <code>Qwen3-14B-Base</code> で、注意機構はそのまま、第 2 章で見た <a href="./attn-mqa-gqa.html">GQA (Grouped-Query Attention)</a> です。この章が読み解くのは注意の形ではなく、<b>同じ注意機構の上で、後学習 (pre-training の後に行う追加の訓練) の強化学習 (RL) をどう組み立てるか</b>という設計です。</p>
+  <div class="key">
+    <b>一言でいうと</b><br>
+    Nemotron-Cascade は、教師ありファインチューニング (SFT) のあとに、<b>人間の好みに合わせる RLHF → 指示追従 RL → 数学 RL → コード RL → ソフトウェア工学 (SWE) RL という 5 段の強化学習を順番に積む</b> Cascade RL という方法を使います。分野ごとに報酬の作り方も訓練の長さもばらばらな RL を、混ぜずに順番に行うことで、<b>後の段階が前の段階の能力をほとんど壊さない</b> (破滅的忘却が起きにくい) ことを確かめた論文です。
+  </div>
+  <p>Qwen3-8B-Base と Qwen3-14B-Base の注意機構が GQA であることは、Hugging Face が配布する設定ファイルで確かめられます。</p>
+  <table>
+    <tr><th>項目</th><th>Qwen3-8B-Base</th><th>Qwen3-14B-Base</th><th>どこで確かめたか</th></tr>
+    <tr><td>Query ヘッド数</td><td class="n">32</td><td class="n">40</td><td rowspan="3">Hugging Face の <code>config.json</code> (<code>num_attention_heads</code>, <code>num_key_value_heads</code>, <code>max_position_embeddings</code>)</td></tr>
+    <tr><td>KV ヘッド数</td><td class="n">8</td><td class="n">8</td></tr>
+    <tr><td>事前学習時の文脈長</td><td class="n">32,768</td><td class="n">32,768</td></tr>
+  </table>
+  <p>Query ヘッドより KV ヘッドが少ない (32 本が 8 本の KV を共有、40 本が同じく 8 本を共有) ので、これは MHA でも第 2 章の MQA でもなく GQA です。本文の 7.3 節にも「32K context window of the Qwen3-8B/14B-Base models」という一文があり、上の表の 32,768 と一致します。Nemotron-Cascade はこの土台をそのまま使い、後学習だけを作り込んでいます。</p>
+  <div class="toc">
+    <a href="#s1">1. SFT と RL の違い — 自分が作ったデータで学ぶ</a>
+    <a href="#s2">2. RLHF と RLVR — 採点者と、採点の重さ</a>
+    <a href="#s3">3. GRPO の式 — グループで正規化し、REINFORCE に帰着する</a>
+    <a href="#s4">4. Cascade RL の並べ方 — 5 段の RL</a>
+    <a href="#s5">5. 混ぜる RL と、段階的な RL</a>
+    <a href="#s6">6. 破滅的忘却はなぜ起きにくいか</a>
+    <a href="#s7">7. 統合モデル — thinking と instruct を 1 つに</a>
+    <a href="#s8">8. 結果 — 教師を超え、IOI で銀メダル相当</a>
+    <a href="#s9">9. まだ分からないこと</a>
+    <a href="#s10">10. 公開物とまとめ</a>
+  </div>
+</section>
+
+<section id="s1">
+  <h2><span class="num">1</span>SFT と RL の違い — 自分が作ったデータで学ぶ</h2>
+  <p class="lead">Cascade RL を理解する前に、SFT (教師ありファインチューニング) と RL (強化学習) が何を違う方法で学ぶのかを揃えておきます。</p>
+  <p><b>SFT</b> は「お手本の通りに書けるようになる」訓練です。あらかじめ人間や強いモデルが作った (質問, 模範解答) の組を大量に集めておき、モデルの出力がその模範解答に近づくように重みを直接書き換えます。学習データは訓練が始まる前に固定されていて、モデル自身がどう答えようと変わりません。</p>
+  <p><b>RL</b> は違います。モデル (方策, policy) が自分で複数の答案 (rollout, ロールアウト) を書き、それぞれに採点 (報酬, reward) が付き、報酬が高い答案に近づくように重みを更新します。<b>次に何を学習データにするかは、今のモデル自身が何を書くかで決まる</b>、つまり学習データの分布が方策に依存します。これが SFT との決定的な違いです。</p>
+  <figure>
+    <svg viewBox="0 0 880 260" role="img" aria-label="SFT の学習データは固定、RL の学習データは方策が自分で作るという違いを示した図">
+      <text x="20" y="24" font-size="13" font-weight="700" fill="#10241b">SFT: 学習データは訓練の前から固定されている</text>
+      <rect x="20" y="40" width="200" height="40" rx="6" fill="#e6eef8" stroke="#1d4e8f"/>
+      <text x="120" y="58" font-size="12" fill="#1d4e8f" text-anchor="middle">(質問, 模範解答) の組</text>
+      <text x="120" y="74" font-size="11" fill="#1d4e8f" text-anchor="middle">人間や強いモデルが事前に用意</text>
+      <path d="M220 60 L300 60" stroke="#4a5d54" stroke-width="1.5" marker-end="url(#a1)"/>
+      <rect x="300" y="40" width="160" height="40" rx="6" fill="#10241b"/>
+      <text x="380" y="64" font-size="12.5" fill="#fff" text-anchor="middle">モデルの重み</text>
+      <text x="300" y="100" font-size="11.5" fill="#4a5d54">模範解答に近づけて重みを直接書き換える。データは一方通行。</text>
+      <text x="20" y="150" font-size="13" font-weight="700" fill="#10241b">RL: 学習データを、今のモデル自身が作る</text>
+      <rect x="300" y="166" width="160" height="40" rx="6" fill="#10241b"/>
+      <text x="380" y="190" font-size="12.5" fill="#fff" text-anchor="middle">方策 (今のモデル)</text>
+      <path d="M380 206 C380 228 240 228 240 206" stroke="#1f7a4d" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+      <rect x="160" y="166" width="160" height="40" rx="6" fill="#e8f4ec" stroke="#1f7a4d"/>
+      <text x="240" y="190" font-size="12.5" fill="#1f7a4d" text-anchor="middle">ロールアウト {o_i}</text>
+      <path d="M160 186 L60 186" stroke="#4a5d54" stroke-width="1.5" marker-end="url(#a1)"/>
+      <rect x="20" y="166" width="140" height="40" rx="6" fill="#fdf3e2" stroke="#8a5a12"/>
+      <text x="90" y="190" font-size="12.5" fill="#8a5a12" text-anchor="middle">報酬 r_i を付ける</text>
+      <path d="M90 206 C90 228 300 228 300 206" stroke="#8a5a12" stroke-width="1.5" fill="none" stroke-dasharray="4 2" marker-end="url(#a2)"/>
+      <text x="20" y="246" font-size="11.5" fill="#4a5d54">矢印は一周する。次に何が学習データになるかは今の方策が何を書くかで決まる (方策依存)。</text>
+      <defs>
+        <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5d54"/></marker>
+        <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f7a4d"/></marker>
+      </defs>
+    </svg>
+    <figcaption>図 1. SFT (上) は学習データが訓練前から固定され、一方向にしか流れない。RL (下) は方策が自分でロールアウトを書き、そこに報酬が付き、重みを更新してまた方策に戻る循環になっている。</figcaption>
+  </figure>
+  <p>この違いは、後で第 6 節の破滅的忘却の話に直接つながります。SFT では前の分野のデータをもう一度見せない限り、そのデータは訓練から消えます。RL では、前の分野で高い報酬を取れていた書き方が今の方策にまだ残っていれば、新しい分野を学んでいる間もその書き方は答案の中に出続け、報酬が高ければ強化され続けます。</p>
+  <div class="box"><p style="margin:0">SFT が担っている役割の 1 つは「良い初期方策を与えること」だという見方もあります。重みを書き換えず、お手本を文脈 (プロンプト) に置くだけで同じ効果を狙う設計を、第 <a href="./paper-icrl.html">ICRL の回</a> で GRPO の式まで降りて読んでいます。Nemotron-Cascade は逆に、SFT をしっかり行ったうえで RL を重ねる設計を選んでいます。</p></div>
+</section>
+
+<section id="s2">
+  <h2><span class="num">2</span>RLHF と RLVR — 採点者と、採点の重さ</h2>
+  <p class="lead">RL と一口に言っても、答案に点数を付ける「採点者」が分野ごとに違います。論文は大きく 2 種類を使い分けます。</p>
+  <p><b>RLHF (Reinforcement Learning from Human Feedback)</b> は、人間の好みを学習した報酬モデル (RM) が点数を付けます。Nemotron-Cascade の RM は Qwen2.5-72B-Instruct を土台に、好ましい応答 <code>y+</code> と好ましくない応答 <code>y-</code> のペア 82,000 組で Bradley-Terry 損失を使って訓練されています。点数は連続値で、「どちらがより好ましいか」という相対的な質を測ります。</p>
+  <p><b>RLVR (Reinforcement Learning with Verifiable Rewards)</b> は、検証器 (verifier) が正解かどうかを判定します。数学なら数式が合っているかをルールで、コードなら生成したコードが全テストに通るかを実行して、0 か 1 の 2 択で判定します。好みではなく正誤なので、採点者の好みが答案に紛れ込みません。</p>
+  <table>
+    <tr><th>#</th><th>なぜ</th><th>どう測った</th><th>他の選択肢</th><th>結果</th><th>関連</th></tr>
+    <tr><td>1</td><td>RLHF の採点方式</td><td>Qwen2.5-72B-Instruct 初期化、82K ペア、Bradley-Terry 損失で学習したスカラー出力の報酬モデル</td><td>人手の採点、より小さい RM (7B/14B/32B)</td><td class="n">RewardBench Overall 95.15 (72B)。小さい RM ほどスタイルに引きずられやすい</td><td>§4.2</td></tr>
+    <tr><td>2</td><td>数学 RL の採点方式</td><td><code>\boxed{}</code> を抜き出し AceMath のルールベース検証器で照合 (1 か 0)</td><td>ニューラルな採点</td><td class="n">言語混在には -1 の罰則を別途加算</td><td>§4.5.2</td></tr>
+    <tr><td>3</td><td>コード RL の採点方式</td><td>生成コードを実行し全テストに通れば 1、落ちれば 0。8 x H100 ノード・バッチ 128・ロールアウト 8 の 1 バッチを非同期化</td><td>同期的な実行待ち</td><td class="n">1 バッチの検証時間が 1,172.4 秒 → 416.2 秒 (非同期化で短縮)</td><td>§4.6.2</td></tr>
+    <tr><td>4</td><td>SWE RL の採点方式</td><td>生成パッチと正解パッチの字面の近さ (lexical, Unidiff) と、Kimi-Dev-72B に yes/no で尋ねた意味的な近さ (semantic) を式 (2) で合成</td><td>Docker で実際に実行して採点</td><td class="n">実行採点は約 1 万件規模が限界、と本文は先行研究を引いて説明</td><td>§4.7.2</td></tr>
+  </table>
+  <figure>
+    <svg viewBox="0 0 880 230" role="img" aria-label="数式・コード・ソフトウェア工学で採点の仕組みが違うことを示した図">
+      <text x="20" y="22" font-size="13" font-weight="700" fill="#10241b">分野ごとに採点の仕組みが違う (採点にかかる時間は分野をまたいで直接は比べられない)</text>
+      <rect x="20" y="40" width="250" height="60" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/>
+      <text x="145" y="64" font-size="12.5" fill="#1f7a4d" text-anchor="middle" font-weight="600">数学: ルールで照合</text>
+      <text x="145" y="84" font-size="11.5" fill="#1f7a4d" text-anchor="middle">\boxed{} を取り出して正誤を即判定</text>
+      <rect x="315" y="40" width="250" height="60" rx="8" fill="#fdf3e2" stroke="#8a5a12"/>
+      <text x="440" y="64" font-size="12.5" fill="#8a5a12" text-anchor="middle" font-weight="600">コード: 実行して確認</text>
+      <text x="440" y="84" font-size="11.5" fill="#8a5a12" text-anchor="middle">全テストを走らせる (1 バッチ 1172.4→416.2 秒)</text>
+      <rect x="610" y="40" width="250" height="60" rx="8" fill="#e6eef8" stroke="#1d4e8f"/>
+      <text x="735" y="64" font-size="12.5" fill="#1d4e8f" text-anchor="middle" font-weight="600">整合性: モデルに尋ねる</text>
+      <text x="735" y="84" font-size="11.5" fill="#1d4e8f" text-anchor="middle">RM の点数、または LLM に yes/no で判定させる</text>
+      <text x="20" y="140" font-size="12.5" fill="#4a5d54">正誤がルールで決まるほど採点は固く速く、人や強いモデルの判断に頼るほど採点は重く、なめらかになる</text>
+      <path d="M40 160 L840 160" stroke="#c9d6cf" stroke-width="3"/>
+      <circle cx="80" cy="160" r="7" fill="#1f7a4d"/><text x="80" y="185" font-size="11" fill="#1f7a4d" text-anchor="middle">数式</text>
+      <circle cx="440" cy="160" r="7" fill="#8a5a12"/><text x="440" y="185" font-size="11" fill="#8a5a12" text-anchor="middle">コード実行</text>
+      <circle cx="760" cy="160" r="7" fill="#1d4e8f"/><text x="760" y="185" font-size="11" fill="#1d4e8f" text-anchor="middle">報酬モデル / LLM 判定</text>
+      <text x="20" y="215" font-size="11" fill="#4a5d54">横軸は「固い判定」から「なめらかな判定」への順序のイメージで、時間の実測値そのものではない。</text>
+    </svg>
+    <figcaption>図 2. 採点の仕組みの違い。実測値として本文にあるのはコード RL の非同期化前後の時間だけで、数学や整合性の採点と横並びで比べられる秒数は本文に出てこない。</figcaption>
+  </figure>
+  <div class="warn"><p style="margin:0"><b>混同しないこと。</b>上の図の横軸は「ルールか、モデル任せか」という性質の順序であって、実測した速度の比較ではありません。実測が本文にあるのはコード RL の 1,172.4 秒 → 416.2 秒だけです。</p></div>
+</section>
+
+<section id="s3">
+  <h2><span class="num">3</span>GRPO の式 — グループで正規化し、REINFORCE に帰着する</h2>
+  <p class="lead">全ての段階で同じ RL のアルゴリズムが使われています。GRPO (Group Relative Policy Optimization, Shao ほか 2024) です。式 (1) は本文からそのまま写します。</p>
+  <div class="mj">$$\mathcal{J}_{\text{GRPO}}(\theta)=\mathbb{E}_{(q,a)\sim\mathcal{D},\ \{o_i\}_{i=1}^{G}\sim\pi_\theta(\cdot\mid q)}\Bigg[\frac{1}{\sum_{i=1}^{G}|o_i|}\sum_{i=1}^{G}\sum_{t=1}^{|o_i|}\hat{A}_{i,t}\Bigg],\quad\text{where}\quad \hat{A}_{i,t}=\frac{r_i-\text{mean}(\{r_i\}_{i=1}^{G})}{\text{std}(\{r_i\}_{i=1}^{G})}\ \text{for all }t\qquad(1)$$</div>
+  <p>読み方を分解します。1 つの質問 <code>q</code> に対して、今の方策 <code>π_θ</code> から <code>G</code> 本のロールアウト <code>{o_i}</code> をサンプリングします。それぞれに報酬 <code>r_i</code> が付いたら、<b>そのグループの中で平均を引き標準偏差で割って</b> advantage (有利さ) <code>Â_i,t</code> を作ります。これが「グループ内で報酬を正規化する」という意味です。グループの中で平均より良かったロールアウトは正の advantage を、平均より悪かったロールアウトは負の advantage を持ち、トークン全部に同じ値が配られます (<code>for all t</code>)。</p>
+  <figure>
+    <svg viewBox="0 0 880 290" role="img" aria-label="GRPO がグループ内で報酬を正規化する様子">
+      <text x="20" y="22" font-size="13" font-weight="700" fill="#10241b">1 つの質問 q に対する G 本のロールアウト (G=8 の例)</text>
+      <g font-size="11.5" text-anchor="middle">
+        <rect x="20" y="36" width="90" height="30" rx="5" fill="#e8f4ec" stroke="#1f7a4d"/><text x="65" y="56" fill="#1f7a4d">o_1 r=1</text>
+        <rect x="120" y="36" width="90" height="30" rx="5" fill="#e8f4ec" stroke="#1f7a4d"/><text x="165" y="56" fill="#1f7a4d">o_2 r=1</text>
+        <rect x="220" y="36" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="265" y="56" fill="#8f2f2f">o_3 r=0</text>
+        <rect x="320" y="36" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="365" y="56" fill="#8f2f2f">o_4 r=0</text>
+        <rect x="420" y="36" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="465" y="56" fill="#8f2f2f">o_5 r=0</text>
+        <rect x="520" y="36" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="565" y="56" fill="#8f2f2f">o_6 r=0</text>
+        <rect x="620" y="36" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="665" y="56" fill="#8f2f2f">o_7 r=0</text>
+        <rect x="720" y="36" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="765" y="56" fill="#8f2f2f">o_8 r=0</text>
+      </g>
+      <path d="M440 66 L440 96" stroke="#4a5d54" stroke-width="1.5" marker-end="url(#a3)"/>
+      <rect x="260" y="96" width="360" height="36" rx="6" fill="#10241b"/>
+      <text x="440" y="119" font-size="12.5" fill="#fff" text-anchor="middle">グループの平均 0.25 と標準偏差で全員を正規化</text>
+      <path d="M440 132 L440 160" stroke="#4a5d54" stroke-width="1.5" marker-end="url(#a3)"/>
+      <g font-size="11.5" text-anchor="middle">
+        <rect x="20" y="160" width="90" height="30" rx="5" fill="#e8f4ec" stroke="#1f7a4d"/><text x="65" y="180" fill="#1f7a4d">Â≈+1.73</text>
+        <rect x="120" y="160" width="90" height="30" rx="5" fill="#e8f4ec" stroke="#1f7a4d"/><text x="165" y="180" fill="#1f7a4d">Â≈+1.73</text>
+        <rect x="220" y="160" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="265" y="180" fill="#8f2f2f">Â≈-0.58</text>
+        <rect x="320" y="160" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="365" y="180" fill="#8f2f2f">Â≈-0.58</text>
+        <rect x="420" y="160" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="465" y="180" fill="#8f2f2f">Â≈-0.58</text>
+        <rect x="520" y="160" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="565" y="180" fill="#8f2f2f">Â≈-0.58</text>
+        <rect x="620" y="160" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="665" y="180" fill="#8f2f2f">Â≈-0.58</text>
+        <rect x="720" y="160" width="90" height="30" rx="5" fill="#fbeceb" stroke="#8f2f2f"/><text x="765" y="180" fill="#8f2f2f">Â≈-0.58</text>
+      </g>
+      <text x="20" y="224" font-size="12" fill="#4a5d54">今の方策 π_θ がデータも集め、そのまま 1 回だけ更新に使う (厳密な on-policy) ので、重要度比 π_θ/π_θ は常にちょうど 1。</text>
+      <text x="20" y="246" font-size="12" fill="#4a5d54">KL 項を外しているので、残るのは正規化した報酬 (advantage) だけを重みにした REINFORCE そのもの。</text>
+      <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5d54"/></marker></defs>
+    </svg>
+    <figcaption>図 3. G=8 本のロールアウトのうち 2 本が正解 (r=1)、6 本が不正解 (r=0) だった場合の正規化の例 (平均 0.25、標準偏差 0.433 として計算)。数値は式 (1) の計算方法を示すための具体例で、本文の実データではない。</figcaption>
+  </figure>
+  <p>もう 1 つの重要な設計は、<b>厳密な on-policy (方策オンのまま) 訓練</b>です。ロールアウトを集めたのと同じ方策で 1 回だけ勾配更新を行うので、データを集めた時点の方策と更新される方策が常に一致し、重要度サンプリングの比 (importance sampling ratio) がちょうど 1 になります。この設定は訓練を安定させ、エントロピー崩壊 (モデルが出力の多様性を失っていくこと) を防ぐと本文は説明しています。さらに KL ダイバージェンス項 (方策が訓練開始時から離れすぎないように抑える罰則) を完全に取り除いているため、残る式は <b>グループ正規化した報酬とトークン単位の損失を使う、素の REINFORCE (Williams, 1992) の目的関数</b>そのものになります。</p>
+  <div class="box"><p style="margin:0">式 (1) は RLVR (正誤 0/1 の検証器) でも RLHF (報酬モデルのスカラー出力) でも共通です。違うのは <code>r_i</code> がどこから来るかだけで、正規化のやり方とトークン単位の損失の取り方は § 4.1.2 で全段階に共通のものとして固定されています。</p></div>
+</section>
+
+<section id="s4">
+  <h2><span class="num">4</span>Cascade RL の並べ方 — 5 段の RL</h2>
+  <p class="lead">SFT のあと、Nemotron-Cascade は <b>RLHF → IF-RL (指示追従) → Math RL → Code RL → SWE RL</b> の順で RL を重ねます。一般的な分野から専門的な分野へ、という順番です。</p>
+  <figure>
+    <svg viewBox="0 0 880 170" role="img" aria-label="SFT のあとに5段のRLを順番に積むCascade RLのパイプライン">
+      <rect x="10" y="55" width="110" height="50" rx="8" fill="#10241b"/><text x="65" y="85" font-size="12.5" fill="#fff" text-anchor="middle">SFT</text>
+      <rect x="150" y="55" width="130" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="215" y="80" font-size="12" fill="#1f7a4d" text-anchor="middle">RLHF</text><text x="215" y="96" font-size="10.5" fill="#1f7a4d" text-anchor="middle">報酬モデル</text>
+      <rect x="310" y="55" width="130" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="375" y="80" font-size="12" fill="#1f7a4d" text-anchor="middle">IF-RL</text><text x="375" y="96" font-size="10.5" fill="#1f7a4d" text-anchor="middle">検証器+RM</text>
+      <rect x="470" y="55" width="130" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="535" y="80" font-size="12" fill="#1f7a4d" text-anchor="middle">Math RL</text><text x="535" y="96" font-size="10.5" fill="#1f7a4d" text-anchor="middle">ルール検証器</text>
+      <rect x="630" y="55" width="110" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="685" y="80" font-size="12" fill="#1f7a4d" text-anchor="middle">Code RL</text><text x="685" y="96" font-size="10.5" fill="#1f7a4d" text-anchor="middle">実行検証器</text>
+      <rect x="770" y="55" width="100" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="820" y="80" font-size="12" fill="#1f7a4d" text-anchor="middle">SWE RL</text><text x="820" y="96" font-size="10.5" fill="#1f7a4d" text-anchor="middle">パッチ類似度</text>
+      <path d="M120 80 L148 80 M280 80 L308 80 M440 80 L468 80 M600 80 L628 80 M740 80 L768 80" stroke="#4a5d54" stroke-width="1.8" marker-end="url(#a4)"/>
+      <text x="65" y="128" font-size="10.5" fill="#4a5d54" text-anchor="middle">お手本を模倣</text>
+      <text x="215" y="128" font-size="10.5" fill="#4a5d54" text-anchor="middle">一般・最も広い</text>
+      <text x="820" y="128" font-size="10.5" fill="#4a5d54" text-anchor="middle">専門・最も狭い</text>
+      <path d="M90 118 L800 118" stroke="#c9d6cf" stroke-width="1.5" marker-end="url(#a4)"/>
+      <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5d54"/></marker></defs>
+    </svg>
+    <figcaption>図 4. Cascade RL のパイプライン。本文 Figure 2 と同じ 5 段の並びを、一般的な分野 (左) から専門的な分野 (右) への順に描いた。</figcaption>
+  </figure>
+  <p>各段階で何を報酬にし、何が良くなったかをまとめます。数字は <b>14B-Thinking モデル</b>が各段階を終えた直後の値で、本文の Table 2 (SFT) から Table 8 (SWE RL、最終モデル) までをそのまま写しています。</p>
+  <table>
+    <tr><th>段階</th><th>報酬の作り方</th><th>ArenaHard</th><th>AIME25 (avg@64)</th><th>LCB v6 (avg@8)</th><th>SWE-bench Verified (avg@4)</th></tr>
+    <tr><td>SFT (開始点)</td><td>— (模倣のみ)</td><td class="n">76.9</td><td class="n">81.1</td><td class="n">63.1</td><td class="n">34.5</td></tr>
+    <tr><td>+ RLHF</td><td>72B 報酬モデルのスカラー点数</td><td class="n">93.1</td><td class="n">81.8</td><td class="n">72.3</td><td class="n">38.8</td></tr>
+    <tr><td>+ IF-RL</td><td>指示追従の 0/1 検証器 + 報酬モデル (式は § 6)</td><td class="n">90.2</td><td class="n">82.3</td><td class="n">72.7</td><td class="n">38.4</td></tr>
+    <tr><td>+ Math RL</td><td>AceMath ルールベース検証器 (0/1)</td><td class="n">89.3</td><td class="n">83.3</td><td class="n">72.4</td><td class="n">39.7</td></tr>
+    <tr><td>+ Code RL</td><td>全テスト通過で 1、不通過で 0 (非同期実行)</td><td class="n">89.8</td><td class="n">83.5</td><td class="n">74.8</td><td class="n">39.6</td></tr>
+    <tr><td>+ SWE RL (最終)</td><td>式 (2): 字面の近さ + LLM 判定の意味的な近さ</td><td class="n">89.5</td><td class="n">83.3</td><td class="n">74.6</td><td class="n">43.1</td></tr>
+  </table>
+  <p>並べて見ると、<b>ArenaHard (人への好ましさ) は RLHF の 1 段で 76.9 から 93.1 まで一気に上がり、その後の 4 段ではほぼ横ばい</b>です。逆に <b>SWE-bench は最後の SWE RL で 39.6 から 43.1 まで伸び、それまでの 4 段ではあまり動きません</b>。各段階が自分の分野だけを押し上げ、他の分野をほぼ壊していないことが、この表からそのまま読み取れます。唯一の例外は IFEval (指示追従) で、これは次の第 6 節で詳しく扱います。</p>
+</section>
+
+<section id="s5">
+  <h2><span class="num">5</span>混ぜる RL と、段階的な RL</h2>
+  <p class="lead">DeepSeek-R1 や Qwen3 は、数学・コード・一般的な指示などあらゆる分野のプロンプトを 1 つの大きなバッチに混ぜて RL を行います。Cascade RL はこれを崩し、分野ごとに完全に分けた RL を順番に行います。</p>
+  <figure>
+    <svg viewBox="0 0 880 230" role="img" aria-label="全分野を混ぜて一度にRLする方式と、分野ごとに順番にRLするCascade RLの違い">
+      <text x="20" y="22" font-size="13" font-weight="700" fill="#10241b">混ぜる方式 (DeepSeek-R1, Qwen3)</text>
+      <rect x="20" y="36" width="840" height="50" rx="8" fill="#fdf3e2" stroke="#8a5a12"/>
+      <text x="440" y="58" font-size="12" fill="#8a5a12" text-anchor="middle" font-weight="600">数学・コード・一般指示などの全プロンプトを 1 つのバッチに混ぜる</text>
+      <text x="440" y="76" font-size="11" fill="#8a5a12" text-anchor="middle">応答長も検証の重さもばらばらなプロンプトが同じバッチに同居する</text>
+      <text x="20" y="118" font-size="13" font-weight="700" fill="#10241b">Cascade RL (Nemotron-Cascade)</text>
+      <rect x="20" y="132" width="155" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="97" y="162" font-size="12" fill="#1f7a4d" text-anchor="middle">RLHF だけの段</text>
+      <rect x="195" y="132" width="155" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="272" y="162" font-size="12" fill="#1f7a4d" text-anchor="middle">IF-RL だけの段</text>
+      <rect x="370" y="132" width="155" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="447" y="162" font-size="12" fill="#1f7a4d" text-anchor="middle">Math RL だけの段</text>
+      <rect x="545" y="132" width="155" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="622" y="162" font-size="12" fill="#1f7a4d" text-anchor="middle">Code RL だけの段</text>
+      <rect x="720" y="132" width="140" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="790" y="162" font-size="12" fill="#1f7a4d" text-anchor="middle">SWE RL だけの段</text>
+      <path d="M175 157 L193 157 M350 157 L368 157 M525 157 L543 157 M700 157 L718 157" stroke="#4a5d54" stroke-width="1.8" marker-end="url(#a5)"/>
+      <text x="440" y="208" font-size="11.5" fill="#4a5d54" text-anchor="middle">段ごとに報酬の作り方・応答の長さ・学習率などを分野に合わせて別々にチューニングできる</text>
+      <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5d54"/></marker></defs>
+    </svg>
+    <figcaption>図 5. 混ぜる方式 (上) は 1 つのバッチの中に応答長も検証の重さも違うプロンプトが同居する。Cascade RL (下) は分野ごとに段を分けるので、各段を分野に合わせて別々に設計できる。</figcaption>
+  </figure>
+  <p>論文が挙げる利点は 3 つです。<b>(i)</b> 数式のルールベース検証はコードの実行検証より桁違いに速いので、数学だけの段ではすぐに重みを更新でき、コードの長い検証を待つ必要がありません。<b>(ii)</b> 数学 RL は数学だけでなく、意外にもコードのベンチマークも押し上げます。<b>(iii)</b> その後のコード RL は数学の結果を壊さずにコードの性能だけをさらに伸ばします。これらはすべて、前身の研究である AceReason-Nemotron (Chen ほか, 2025) で数学とコードの 2 分野について確かめられており、Nemotron-Cascade はこれを RLHF・指示追従・SWE を含む 5 分野に広げたものです。</p>
+  <div class="box"><p style="margin:0">本文には「先に Math RL と Code RL を行い、その後に RLHF と IF-RL を行う」という逆順も早い段階の実験として試したと書かれています (§ 4.5.2)。結果は「RLHF を先に済ませたモデルから Math RL を始めるほうが、初期の数学の力が強く、必要な訓練ステップ数も少なくて済む」という定性的な記述にとどまり、5 段すべての順番を総当たりで比べた数字の表は本文にありません。</p></div>
+</section>
+
+<section id="s6">
+  <h2><span class="num">6</span>破滅的忘却はなぜ起きにくいか</h2>
+  <p class="lead">破滅的忘却 (catastrophic forgetting) とは、複数の分野を順番に学ばせたときに、後の分野を学ぶ更新が前の分野で身につけた知識を上書きしてしまう現象です。SFT ではよく起きます。本文 4.1.1 節は、RL でこれが起きにくい理由を 4 つ挙げています。</p>
+  <table>
+    <tr><th>理由</th><th>内容</th></tr>
+    <tr><td>(i) データが方策依存</td><td>RL ではモデルが自分で経験 (ロールアウト) を作る。新しい分野を学んでいる間も、前の分野で有効だった書き方がまだ報酬の高い行動なら、そのまま答案の中にサンプルされ続ける。SFT は逆に、前の分野のデータをもう一度見せない限り学習から消える。</td></tr>
+    <tr><td>(ii) 目的が期待報酬であって厳密な目標ではない</td><td>RL はトークンごとの「正解の分布」に厳密に合わせる訓練ではなく、長期的な期待報酬を最大化する訓練。新しい分野と古い分野が似た構造を持つ場合、更新は上書きよりも汎化に向かいやすい。</td></tr>
+    <tr><td>(iii) ただし新旧の報酬が正面から衝突すると起きうる</td><td>例えば「簡潔に答える」ことを求める報酬と「詳しく段階を追って説明する」ことを求める報酬が、意味的に近いプロンプトに対して競合する場合。本文はこれを「起きうる条件」として明記している。</td></tr>
+    <tr><td>(iv) プロンプトの重なりを意図的に減らす</td><td>RLHF の段からは数学・競技プログラミング関連のプロンプトを除外するなど、分野間でプロンプトが重ならないように設計し、さらに一般的な分野 (RLHF、指示追従) から専門的な分野 (数学、コード、SWE) への順で並べることで、専門的な能力が汎用的な挙動に上書きされるのを防ぐ。</td></tr>
+  </table>
+  <p>条件 (iii) が実際に起きた例が本文にあります。IFEval (指示追従の厳しさを測るベンチマーク) の 14B-Thinking モデルでの推移です。</p>
+  <table>
+    <tr><th>段階</th><th>IFEval (strict prompt, avg@8)</th><th>何が起きたか</th></tr>
+    <tr><td>SFT</td><td class="n">69.8</td><td>—</td></tr>
+    <tr><td>+ RLHF</td><td class="n">56.2</td><td class="no">13.6 ポイント低下。RLHF の訓練プロンプトと IFEval のテストプロンプトが意味的に重なり、報酬モデルが好む「人に好まれる書き方」が、IFEval が求める「厳密な制約順守」と競合した</td></tr>
+    <tr><td>+ IF-RL</td><td class="n">81.3</td><td class="y">24 ポイント台まで回復。指示追従の 0/1 検証器と報酬モデルを組み合わせた報酬関数 (第 7 節) で立て直した</td></tr>
+  </table>
+  <p>つまり、数学や競技プログラミングのように RLHF の訓練データから完全に除外できた分野では忘却がほとんど起きず (第 4 節の表の AIME25, SWE-bench の推移)、除外しきれなかった IFEval だけが一時的に下がって、次の段階で設計を変えて回復させている、という一貫した説明になっています。</p>
+</section>
+
+<section id="s7">
+  <h2><span class="num">7</span>統合モデル — thinking と instruct を 1 つに</h2>
+  <p class="lead">じっくり考える thinking モード (長い思考の跡を書いてから答える) と、即答する instruct / non-thinking モードを、1 つのモデルで切り替えられるようにするのが統合モデルです。Qwen3 は一度これを統合モデルとして出したあと、thinking モードの性能差を理由に専用の thinking モデルに戻した経緯が本文で紹介されています。Nemotron-Cascade-8B は、thinking モードの性能を専用の 8B-Thinking モデルと同じ水準まで埋めたと報告しています。</p>
+  <p>鍵になる工夫は 2 つです。</p>
+  <p><b>(1) SFT データで並行した応答を作る。</b>一般的な分野のプロンプトについては、同じ質問に対して thinking 形式の応答を DeepSeek-R1-0528 に、non-thinking 形式の応答を DeepSeek-V3-0324 に生成させ、両方を SFT データに含めます。数学・理科・コードの問題は thinking 形式のみです。</p>
+  <p><b>(2) RLHF を半分半分で行う。</b>統合モデルの RLHF では、バッチの中のプロンプトを thinking モードと non-thinking モードに均等に割り振って同時に訓練します (本文はこれを “Half-Half” と呼びます)。本文 6.1 節のアブレーションによると、この Half-Half 方式は、non-thinking だけで RLHF した場合や thinking だけで RLHF した場合よりも、評価を thinking モードだけで行ってもなお明確に良い結果になっています。</p>
+  <p>この 2 つを使った結果、第 4 節の表で見た SFT 直後の SWE-bench Verified は専用 8B-Thinking が 30.2、統合 8B が 26.1 と 4.1 ポイントの差がありましたが、Cascade RL を最後まで終えた最終モデルでは専用が 38.5、統合が 37.2 と差が 1.3 ポイントまで縮まっています。指示追従では統合モデルのほうが明確に強く、本文によれば統合 8B は thinking モードで IFEval 85.3 に達しています。</p>
+  <div class="box"><p style="margin:0">指示追従 RL (IF-RL) は、統合モデルでは non-thinking モードだけに適用されています。RLHF を両モード、IF-RL を non-thinking のみにすると、thinking モードの指示追従力も一緒に上がり、ArenaHard などの好ましさへの悪影響が小さく済む、という設計上の選択です。逆順 (IF-RL を先に) は「結果が悪化した」とだけ記されており、具体的な数値は本文に見当たりません。</p></div>
+</section>
+
+<section id="s8">
+  <h2><span class="num">8</span>結果 — 教師を超え、IOI で銀メダル相当</h2>
+  <p class="lead">Nemotron-Cascade-14B-Thinking の SFT は DeepSeek-R1-0528 (671B) が生成した応答を教師データにして行われています。つまり DeepSeek-R1-0528 は Nemotron-Cascade-14B-Thinking の「先生」です。Cascade RL を終えたこの 14B モデルが、競技プログラミングの複数のベンチマークで、その先生を上回ったというのが本文の目玉の結果です。</p>
+  <table>
+    <tr><th>#</th><th>なぜ</th><th>どう測った</th><th>他の選択肢</th><th>結果</th><th>関連</th></tr>
+    <tr><td>1</td><td>先生 (671B) を 14B が超えたか</td><td>Table 9、avg@8、思考予算 64K トークン</td><td>DeepSeek-R1-0528 (671B)</td><td class="n">LCB v5: 14B 77.5 対 R1 74.8 (+2.7)。LCB v6: 14B 74.6 対 R1 73.3 (+1.3)</td><td>§5</td></tr>
+    <tr><td>2</td><td>より新しい Codeforces 問題でも超えたか</td><td>同上、LiveCodeBench Pro 2025Q1/Q2</td><td>DeepSeek-R1-0528</td><td class="n">25Q1 Easy: 14B 71.6 対 R1 57.3 (+14.3)。25Q1 Med: 14B 16.3 対 R1 6.7 (+9.6)。25Q2 Easy: 14B 68.9 対 R1 63.9 (+5.0)。25Q2 Med: 14B 10.5 対 R1 7.0 (+3.5)</td><td>§5</td></tr>
+    <tr><td>3</td><td>最難関の実コンテストでの実力</td><td>IOI 2025、128K トークンの思考予算、フィードバックを使う test-time scaling パイプライン</td><td>OpenAI の内部 IOI-gold モデル、DeepSeek-V3.2-Speciale</td><td class="n">総合 343.37 点で銀メダル相当。最大 1,000 回の生成 (20 生成 x 50 ラウンド)、各問題の提出は 50 回まで</td><td>§5.1</td></tr>
+    <tr><td>4</td><td>構築的な部分問題での強さ</td><td>IOI2025 Problem 2 Triples の部分点</td><td>OpenAI 内部 IOI-gold (75.29 点)、DeepSeek-V3.2-Speciale (82 点)</td><td class="n">14B のパイプラインが 90.37 点</td><td>§5.1</td></tr>
+  </table>
+  <p>#1, #2 の比較は、いずれも「教師より生徒 (しかも 1/48 ほどの大きさ) が上回った」という比較です。本文はこれを Cascade RL の効果として示していますが、<b>SFT の教師データの質そのものではなく、RL で伸びた分</b>という切り分けは、第 4 節の表 (SFT 直後の値も載せています) と見比べると分かります。例えば LCB v6 は SFT 直後の 63.1 から最終的に 74.6 まで伸びており、伸び幅 11.5 ポイントのほうが DeepSeek-R1-0528 との差 1.3 ポイントより大きいという点は、本文の数字をそのまま並べると見えてきます。</p>
+</section>
+
+<section id="s9">
+  <h2><span class="num">9</span>まだ分からないこと</h2>
+  <ul>
+    <li><b>5 段の順番を総当たりで比べた表はない。</b>「先に RLHF と IF-RL、後で Math RL と Code RL」という今の順と、逆の順を早期に試して今の順のほうが良かったという記述はありますが (§4.5.2)、定量的な比較表は本文に見当たりません。RLHF → IF-RL → Math RL → Code RL → SWE RL という最終的な並び以外の組み合わせ (例えば Code RL を Math RL より先にする) を比べた結果も書かれていません。</li>
+    <li><b>SWE RL の入力長の壁。</b>7.3 節は、入力プロンプトを 24K から 40K まで伸ばすほど修正の正解率が上がるわけではなく、40K では 32K より下がることを報告し、「SFT で使った最大系列長 32K が Qwen3-8B/14B-Base の事前学習時の文脈長 32K をそのまま受け継いでいるからではないか」という仮説を挙げています。原因は確かめきれておらず、最終的な学習データの最大長は 8B で 24K、14B で 32K に留めています。</li>
+    <li><b>高い温度での訓練の不安定さ。</b>Code RL でサンプリング温度を上げるほど精度は上がるが、エントロピーが急に増えて訓練が不安定になることがあると報告されており (Figure 6)、「高い温度の利点を保ちながらエントロピーを安定させる訓練の枠組み」は今後の課題と書かれています。</li>
+    <li><b>指示追従向けの報酬モデルの改善。</b>RLHF 直後に IFEval が下がった原因について、本文は「厳密な指示追従の制約も扱えるような、より強い生成型の報酬モデルを使えば緩和できるはず」と述べていますが、これも今後の課題とされ、この論文の中では検証されていません。</li>
+    <li><b>SWE RL の報酬モデルの設計自体。</b>式 (2) の実行なし報酬モデルは Docker 実行の代わりとして設計されたもので、本文はこの報酬モデルの訓練自体を今後の課題として残しています。</li>
+  </ul>
+</section>
+
+<section id="s10">
+  <h2><span class="num">10</span>公開物とまとめ</h2>
+  <p class="lead">本文は「訓練とデータのレシピを透明に共有する」ことを明言しています。公開範囲を確かめます。</p>
+  <table>
+    <tr><th>公開物</th><th>内容</th><th>確かめた場所</th></tr>
+    <tr><td>モデルと学習データ</td><td>Hugging Face の collection <code>nvidia/nemotron-cascade</code> にまとめて公開</td><td>§1 の寄与のまとめ</td></tr>
+    <tr><td>訓練フレームワーク</td><td>全段階の RL を verl リポジトリ (Sheng ほか, 2025) で実行。verl 自体は公開されている学習基盤</td><td>§4.1.2</td></tr>
+    <tr><td>Nemotron-Cascade 専用の学習コード</td><td>本文を探した範囲では、Cascade RL のパイプラインそのものを動かす専用コードの GitHub リポジトリへの言及は見当たらなかった</td><td>—</td></tr>
+  </table>
+  <p>つまり確かめられたのは「モデルと学習データは HF の collection に、学習は公開済みの verl というフレームワークで行った」というところまでで、Nemotron-Cascade 独自の学習コード一式が別のリポジトリとして公開されているかどうかは、少なくともこの論文の本文からは確認できませんでした。</p>
+  <div class="key">
+    Nemotron-Cascade は注意機構を変えていません。土台の Qwen3-8B/14B-Base が持つ GQA (第 2 章) をそのまま使い、代わりに <b>後学習の強化学習を、分野ごとに分けて一般的な分野から専門的な分野へと順番に積む</b> Cascade RL という設計で勝負しています。RL は学習データを方策自身が作るという性質から、SFT ほど簡単には前の分野の力を失わず、RLHF → IF-RL → Math RL → Code RL → SWE RL という順番をたどるあいだ、各段の指標がおおむね保たれるか伸びることを、本文は段階ごとの評価表で示しています。14B モデルは、この積み重ねの結果として、自分の SFT の教師であった DeepSeek-R1-0528 を競技プログラミングの複数のベンチマークで上回りました。
+  </div>
+  <p class="fn">出典: <a href="https://arxiv.org/abs/2512.13607" target="_blank" rel="noopener">Wang, Lee, Lee ほか (NVIDIA), “Nemotron-Cascade: Scaling Cascaded Reinforcement Learning for General-Purpose Reasoning Models”, arXiv:2512.13607v2</a> ・ <a href="https://huggingface.co/collections/nvidia/nemotron-cascade" target="_blank" rel="noopener">Hugging Face collection: nvidia/nemotron-cascade</a> ・ Qwen3-8B-Base / Qwen3-14B-Base の <code>config.json</code> (Hugging Face)</p>
+  <p class="fn">シリーズ目次へ → <a href="./attention-series-index.html">Attention の系統と進化</a> ・ 前の章 → <a href="./paper-mistral-5.html">17. Mistral 5</a></p>
+</section>
+</main>
+<script>window.MathJax={tex:{inlineMath:[['$','$'],['\\(','\\)']],displayMath:[['$$','$$']]}};</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</body>
+</html>
