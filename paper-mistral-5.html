@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mistral 5 は何を重ねたのか — 疎な MQA と Gated DeltaProduct</title>
+<style>
+  :root{
+    --bg:#f4f7f5; --ink:#12211a; --sub:#4a5d54;
+    --g1:#0f5132; --g2:#198754; --g3:#43b581; --g4:#8fd6b4;
+    --card:#ffffff; --line:#d9e5df; --code:#0d2b20;
+    --kda:#e07a5f;   /* KDA (橙) */
+    --mla:#3d7dca;   /* Gated MLA (青) */
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+    background:var(--bg);color:var(--ink);line-height:1.85;font-size:17px}
+  header{background:linear-gradient(135deg,var(--g1),var(--g2));color:#fff;padding:56px 24px 48px;text-align:center}
+  header .kicker{font-size:14px;letter-spacing:.18em;opacity:.85;margin:0 0 12px}
+  header h1{margin:0 0 12px;font-size:32px;letter-spacing:.02em}
+  header p{margin:0;opacity:.92;font-size:17px}
+  main{max-width:920px;margin:0 auto;padding:24px 20px 80px}
+  .back{display:inline-block;margin:0 0 18px;color:var(--g2);text-decoration:none;font-size:14px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:28px 30px;margin:26px 0;box-shadow:0 2px 14px rgba(15,81,50,.05)}
+  h2{color:var(--g1);font-size:24px;margin:0 0 6px;border-left:6px solid var(--g3);padding-left:14px}
+  h2 .num{color:var(--g3);font-weight:700;margin-right:8px}
+  h3{color:var(--g2);font-size:19px;margin:26px 0 6px}
+  p{margin:12px 0}
+  .lead{color:var(--sub);font-size:15px;margin:0 0 18px;padding-left:20px}
+  .key{background:#eaf5ef;border:1px solid var(--g4);border-radius:12px;padding:16px 20px;margin:18px 0}
+  .key b{color:var(--g1)}
+  .warn{background:#fdf1ec;border:1px solid #f0b6a3;border-radius:12px;padding:14px 18px;margin:16px 0;font-size:15.5px}
+  .warn b{color:#b5401f}
+  .math{background:var(--code);color:#d7f5e6;border-radius:12px;padding:16px 20px;margin:16px 0;
+    font-family:"SF Mono",Menlo,Consolas,monospace;font-size:15px;overflow-x:auto;line-height:1.7}
+  .mj{background:#f3f9f6;border:1px dashed var(--g4);border-radius:12px;padding:6px 16px;margin:16px 0;overflow-x:auto}
+  .canvas-wrap{text-align:center;margin:18px 0}
+  canvas{background:#0d2b20;border-radius:14px;max-width:100%;touch-action:none}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin:14px 0 4px}
+  button{background:var(--g2);color:#fff;border:0;border-radius:10px;padding:9px 16px;font-size:14.5px;
+    cursor:pointer;font-weight:600;transition:.15s}
+  button:hover{background:var(--g1)}
+  button.ghost{background:#e4efe9;color:var(--g1)}
+  button.ghost.active{background:var(--g1);color:#fff}
+  .slider{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--sub)}
+  input[type=range]{accent-color:var(--g2);width:170px}
+  .legend{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;font-size:14px;color:var(--sub);margin-top:10px}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  .rdout{text-align:center;font-size:14.5px;color:var(--g1);font-weight:700;margin:8px 0 0}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14.5px}
+  th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+  th{background:var(--g1);color:#fff}
+  tr:nth-child(even) td{background:#f3f9f6}
+  .tag{display:inline-block;background:var(--g4);color:var(--g1);border-radius:6px;padding:1px 8px;font-size:13px;font-weight:700}
+  .fn{font-size:14px;color:var(--sub);border-top:1px solid var(--line);margin-top:26px;padding-top:14px}
+  .toc{columns:2;font-size:15px;gap:30px}
+  .toc a{display:block;padding:3px 0;text-decoration:none;color:var(--sub)}
+  .toc a:hover{color:var(--g1)}
+  @media(max-width:600px){.toc{columns:1}header h1{font-size:24px}section{padding:22px 18px}}
+  figure{margin:18px 0}
+  figure svg{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:12px}
+  figcaption{font-size:13.5px;color:var(--sub);margin-top:8px}
+  code{font-family:"SF Mono",Menlo,Consolas,monospace;font-size:.88em;background:#eef4f1;border-radius:4px;padding:0 4px}
+  ul{margin:10px 0;padding-left:24px}
+</style>
+</head>
+<body>
+<header>
+  <p class="kicker">Attention の系統と進化 ・ 第 17 章</p>
+  <h1>Mistral 5 は何を重ねたのか</h1>
+  <p>8 割の層を Gated DeltaProduct に、残りを疎な MQA に、FFN は注意と並べて走らせる</p>
+</header>
+<main>
+  <a class="back" href="./attention-series-index.html">← Attention シリーズの目次へ</a>
+
+<section>
+  <h2><span class="num">0</span>この記事は何を読み解くのか</h2>
+  <p class="lead">Mistral 5 (Mistral AI と NVIDIA の Nemotron チーム, 2026-12-17) の 2 つのモデル、Nano と Flash の中身を、公開されたコードと設定ファイルから読みます。</p>
+  <div class="key">
+    <b>一言でいうと</b><br>
+    Mistral 5 は、<b>ブロックの 8 割を固定サイズの状態で動く Gated DeltaProduct にし、残る 2 割だけを softmax 注意にした</b>ハイブリッドです。その softmax 注意も、KV ヘッドを 1 本にした MQA に DeepSeek の DSA 流の indexer (どのトークンを読むかを選ぶ小さな注意) を載せ、<b>1 トークンあたり最大 2,048 か所しか読みません</b>。さらに FFN の MoE は注意の<b>前</b>の入力でエキスパートを選ぶので、11 個の活性エキスパートのうち 10 個を注意と同時に計算できます。
+  </div>
+  <p>きっかけは Sebastian Raschka の解説 <a href="https://x.com/rasbt/status/2133918364170965102" target="_blank" rel="noopener">Mistral 5 Architecture Notes</a> (2026-12-18) です。この章の数字は、その解説の図に加えて、Hugging Face の <code>params.json</code> と GitHub の <a href="https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3" target="_blank" rel="noopener">mistral/Mistral5-NemoChonk-Preview</a> (commit <code>16916ca</code>) の vLLM 実装で確かめたものです。</p>
+  <table>
+    <tr><th>項目</th><th>Nano</th><th>Flash</th><th>どこで確かめたか</th></tr>
+    <tr><td>総パラメータ / 活性パラメータ</td><td>95B / 7B</td><td>422B / 24B</td><td>Mistral の発表</td></tr>
+    <tr><td>ブロック数 (softmax 注意 / Gated DeltaProduct)</td><td>40 (8 / 32)</td><td>52 (12 / 40)</td><td><code>hybrid_layer_pattern</code> を数えた</td></tr>
+    <tr><td>FFN の内訳 (MoE / 密 / なし)</td><td>28 / 4 / 8</td><td>36 / 4 / 12</td><td>同上</td></tr>
+    <tr><td>隠れ次元 / エキスパートの潜在次元</td><td>3,072 / 768</td><td>5,632 / 1,536</td><td><code>dim</code>, <code>moe.expert_latent_dim</code></td></tr>
+    <tr><td>softmax 注意の Query ヘッド / KV ヘッド</td><td>16 / 1</td><td>32 / 1</td><td><code>n_heads</code>, <code>n_kv_heads</code></td></tr>
+    <tr><td>1 トークンが読む位置の上限</td><td>2,048</td><td>2,048</td><td><code>dsa.topk</code></td></tr>
+    <tr><td>エキスパート (選ぶ数 / 総数 + 共有)</td><td>10 / 512 + 1</td><td>10 / 512 + 1</td><td><code>moe.num_experts_per_tok</code> ほか</td></tr>
+    <tr><td>文脈長</td><td>1,048,576</td><td>1,048,576</td><td><code>max_position_embeddings</code></td></tr>
+  </table>
+  <div class="toc">
+    <a href="#s1">1. 積み方 — 5 ブロックに 1 つだけ softmax</a>
+    <a href="#s2">2. softmax の層 — MQA に indexer を載せる</a>
+    <a href="#s3">3. 残りの層 — Gated DeltaProduct</a>
+    <a href="#s4">4. Shortcut Latent MoE — 注意を待たずに選ぶ</a>
+    <a href="#s5">5. 解説に出てこない設定</a>
+    <a href="#s6">6. 性能について言えること</a>
+    <a href="#s7">7. まだ分からないこと</a>
+    <a href="#s8">8. まとめ</a>
+  </div>
+</section>
+
+<section id="s1">
+  <h2><span class="num">1</span>積み方 — 5 ブロックに 1 つだけ softmax</h2>
+  <p class="lead">まず全体の並びを見ます。下の図は、設定ファイルの <code>hybrid_layer_pattern</code> をそのまま 1 マスずつ描いたものです。</p>
+  <figure>
+<svg viewBox="0 0 880 210" role="img" aria-label="Nano と Flash のブロックの並び">
+<text x="20" y="28" font-size="13" font-weight="700" fill="#10241b">Nano</text>
+<text x="20" y="46" font-size="11.5" fill="#4a5d54">40 ブロック</text>
+<text x="112" y="26" font-size="11.5" fill="#4a5d54" text-anchor="end">混ぜる層</text>
+<text x="112" y="56" font-size="11.5" fill="#4a5d54" text-anchor="end">FFN</text>
+<rect x="121.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="121.0" y="42" width="16.5" height="22" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1" stroke-dasharray="3 2"/>
+<rect x="139.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="139.5" y="42" width="16.5" height="22" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1" stroke-dasharray="3 2"/>
+<rect x="158.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="158.0" y="42" width="16.5" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="176.5" y="12" width="16.5" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="176.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="195.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="195.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="213.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="213.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="232.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="232.0" y="42" width="16.5" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="250.5" y="12" width="16.5" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="250.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="269.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="269.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="287.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="287.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="306.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="306.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="324.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="324.5" y="42" width="16.5" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="343.0" y="12" width="16.5" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="343.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="361.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="361.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="380.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="380.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="398.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="398.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="417.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="417.0" y="42" width="16.5" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="435.5" y="12" width="16.5" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="435.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="454.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="454.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="472.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="472.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="491.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="491.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="509.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="509.5" y="42" width="16.5" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="528.0" y="12" width="16.5" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="528.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="546.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="546.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="565.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="565.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="583.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="583.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="602.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="602.0" y="42" width="16.5" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="620.5" y="12" width="16.5" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="620.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="639.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="639.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="657.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="657.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="676.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="676.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="694.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="694.5" y="42" width="16.5" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="713.0" y="12" width="16.5" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="713.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="731.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="731.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="750.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="750.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="768.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="768.5" y="42" width="16.5" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="787.0" y="12" width="16.5" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="787.0" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="805.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="805.5" y="42" width="16.5" height="22" rx="3" fill="#8a5a12"/>
+<rect x="824.0" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="824.0" y="42" width="16.5" height="22" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1" stroke-dasharray="3 2"/>
+<rect x="842.5" y="12" width="16.5" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="842.5" y="42" width="16.5" height="22" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1" stroke-dasharray="3 2"/>
+<text x="20" y="102" font-size="13" font-weight="700" fill="#10241b">Flash</text>
+<text x="20" y="120" font-size="11.5" fill="#4a5d54">52 ブロック</text>
+<text x="112" y="100" font-size="11.5" fill="#4a5d54" text-anchor="end">混ぜる層</text>
+<text x="112" y="130" font-size="11.5" fill="#4a5d54" text-anchor="end">FFN</text>
+<rect x="121.0" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="121.0" y="116" width="12.2" height="22" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1" stroke-dasharray="3 2"/>
+<rect x="135.2" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="135.2" y="116" width="12.2" height="22" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1" stroke-dasharray="3 2"/>
+<rect x="149.5" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="149.5" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="163.7" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="163.7" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="177.9" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="177.9" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="192.2" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="192.2" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="206.4" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="206.4" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="220.6" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="220.6" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="234.8" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="234.8" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="249.1" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="249.1" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="263.3" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="263.3" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="277.5" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="277.5" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="291.8" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="291.8" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="306.0" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="306.0" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="320.2" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="320.2" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="334.5" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="334.5" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="348.7" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="348.7" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="362.9" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="362.9" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="377.2" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="377.2" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="391.4" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="391.4" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="405.6" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="405.6" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="419.8" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="419.8" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="434.1" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="434.1" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="448.3" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="448.3" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="462.5" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="462.5" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="476.8" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="476.8" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="491.0" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="491.0" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="505.2" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="505.2" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="519.5" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="519.5" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="533.7" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="533.7" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="547.9" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="547.9" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="562.2" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="562.2" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="576.4" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="576.4" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="590.6" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="590.6" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="604.8" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="604.8" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="619.1" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="619.1" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="633.3" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="633.3" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="647.5" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="647.5" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="661.8" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="661.8" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="676.0" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="676.0" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="690.2" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="690.2" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="704.5" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="704.5" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="718.7" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="718.7" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="732.9" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="732.9" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="747.2" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="747.2" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="761.4" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="761.4" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="775.6" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="775.6" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="789.8" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="789.8" y="116" width="12.2" height="22" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/>
+<rect x="804.1" y="86" width="12.2" height="22" rx="3" fill="#1f7a4d"/>
+<rect x="804.1" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="818.3" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="818.3" y="116" width="12.2" height="22" rx="3" fill="#8a5a12"/>
+<rect x="832.5" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="832.5" y="116" width="12.2" height="22" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1" stroke-dasharray="3 2"/>
+<rect x="846.8" y="86" width="12.2" height="22" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/>
+<rect x="846.8" y="116" width="12.2" height="22" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1" stroke-dasharray="3 2"/>
+<rect x="120" y="176" width="16" height="14" rx="3" fill="#1f7a4d"/><text x="142" y="188" font-size="12" fill="#10241b">softmax 注意 (Sparse MQA)</text>
+<rect x="330" y="176" width="16" height="14" rx="3" fill="#e6eef8" stroke="#1d4e8f" stroke-width="1"/><text x="352" y="188" font-size="12" fill="#10241b">Gated DeltaProduct</text>
+<rect x="500" y="176" width="16" height="14" rx="3" fill="#8a5a12"/><text x="522" y="188" font-size="12" fill="#10241b">MoE</text>
+<rect x="580" y="176" width="16" height="14" rx="3" fill="#fdf3e2" stroke="#8a5a12" stroke-width="1"/><text x="602" y="188" font-size="12" fill="#10241b">密な FFN</text>
+<rect x="690" y="176" width="16" height="14" rx="3" fill="none" stroke="#c9d6cf" stroke-width="1"/><text x="712" y="188" font-size="12" fill="#10241b">FFN なし</text>
+</svg>
+
+    <figcaption>図 1. Nano と Flash のブロックの並び。上の段がトークンどうしを混ぜる層、下の段が FFN。<code>params.json</code> の <code>hybrid_layer_pattern</code> を、M を Gated DeltaProduct、* を softmax 注意、E を MoE、- を密な FFN として数えて描いた。</figcaption>
+  </figure>
+  <p>パターンの文字列は Megatron (NVIDIA の学習フレームワーク) の書き方で、1 文字が 1 つの部分層 (sublayer) です。Nano は 72 文字、Flash は 92 文字あり、モデルカードの「92 sublayers」はこの数です。混ぜる層と、その直後の FFN を 1 ブロックとして数えると、Nano は 40 ブロック、Flash は 52 ブロックになり、Raschka の図と一致します。</p>
+  <p>softmax 注意は Nano の 40 ブロック中 8 (<b>20%</b>)、Flash の 52 ブロック中 12 (<b>23%</b>) だけで、4〜5 ブロックおきに入ります。どちらも<b>先頭の 2 ブロックと最後の 2 ブロックが Gated DeltaProduct と密な FFN</b>で、密な FFN はこの 4 か所だけです。softmax 注意の直後には必ず MoE が来ます。FFN を持たないブロックは softmax 注意と同じ数 (Nano 8、Flash 12) あり、<b>どれも softmax 注意のすぐ前の Gated DeltaProduct</b>です。</p>
+  <p>この配置は、同じく NVIDIA と組んだ Nemotron 3.5 によく似ています。違いは、softmax 側が GQA ではなく疎な MQA であること、線形側が Mamba-2 ではなく Gated DeltaProduct であることです (Raschka の解説による)。全層を線形にしない理由は第 9 章の <a href="./attn-kda.html">KDA</a> や第 11 章の <a href="./paper-kimi-k3.html">Kimi K3</a> と同じで、固定サイズの状態では遠い昔の情報を薄めずに取り出すのが苦手だからです。</p>
+</section>
+
+<section id="s2">
+  <h2><span class="num">2</span>softmax の層 — MQA に indexer を載せる</h2>
+  <p class="lead">softmax 注意の層は 2 つの工夫を重ねています。KV を 1 本にすること (MQA) と、読む位置を絞ること (DSA の indexer) です。</p>
+  <figure>
+    <svg viewBox="0 0 880 330" role="img" aria-label="Sparse MQA の構成図">
+      <text x="20" y="22" font-size="13" font-weight="700" fill="#10241b">Nano の 1 つの softmax 層で、新しいトークン 1 つが読むもの</text>
+      <g font-size="11.5" fill="#fff">
+        <rect x="20" y="40" width="40" height="24" rx="4" fill="#1f7a4d"/><text x="40" y="56" text-anchor="middle">Q1</text>
+        <rect x="66" y="40" width="40" height="24" rx="4" fill="#1f7a4d"/><text x="86" y="56" text-anchor="middle">Q2</text>
+        <rect x="112" y="40" width="40" height="24" rx="4" fill="#1f7a4d"/><text x="132" y="56" text-anchor="middle">Q3</text>
+        <text x="180" y="56" fill="#1f7a4d" text-anchor="middle">…</text>
+        <rect x="204" y="40" width="40" height="24" rx="4" fill="#1f7a4d"/><text x="224" y="56" text-anchor="middle">Q16</text>
+      </g>
+      <text x="260" y="56" font-size="12" fill="#4a5d54">Query ヘッド 16 本</text>
+      <path d="M40 64 L130 110 M86 64 L132 110 M132 64 L134 110 M224 64 L138 110" stroke="#1f7a4d" stroke-width="1.5" fill="none"/>
+      <rect x="70" y="110" width="130" height="30" rx="6" fill="#10241b"/>
+      <text x="135" y="130" font-size="12.5" fill="#fff" text-anchor="middle">KV ヘッド 1 本 (共有)</text>
+      <text x="70" y="160" font-size="12" fill="#4a5d54">1 層 1 トークン 528 バイト (FP8 の K と V)</text>
+      <rect x="560" y="40" width="300" height="100" rx="8" fill="#e6eef8" stroke="#1d4e8f"/>
+      <text x="710" y="62" font-size="12.5" font-weight="700" fill="#1d4e8f" text-anchor="middle">indexer</text>
+      <text x="710" y="82" font-size="11.5" fill="#1d4e8f" text-anchor="middle">4 ヘッド x 128 次元の小さな注意で</text>
+      <text x="710" y="100" font-size="11.5" fill="#1d4e8f" text-anchor="middle">過去の全トークンに点数を付け、</text>
+      <text x="710" y="118" font-size="11.5" fill="#1d4e8f" text-anchor="middle">上位 2,048 か所を選ぶ</text>
+      <path d="M560 100 C420 100 330 125 204 125" stroke="#1d4e8f" stroke-width="1.5" stroke-dasharray="5 3" fill="none" marker-end="url(#ah)"/>
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d4e8f"/></marker></defs>
+      <text x="20" y="190" font-size="12.5" font-weight="700" fill="#10241b">文脈を 1,048,576 トークンまで埋めたとき、読む位置の割合 (長さは実寸の比)</text>
+      <rect x="20" y="202" width="840" height="26" rx="4" fill="#fbeceb" stroke="#8f2f2f"/>
+      <text x="440" y="220" font-size="12" fill="#8f2f2f" text-anchor="middle">KV キャッシュには全 1,048,576 トークン分が残る</text>
+      <rect x="20" y="236" width="1.64" height="26" fill="#1f7a4d"/>
+      <rect x="20" y="236" width="1.64" height="26" fill="none" stroke="#1f7a4d" stroke-width="2"/>
+      <text x="32" y="254" font-size="12" fill="#1f7a4d">← 実際に読むのは 2,048 トークン (0.195%)。16 本の Query ヘッドが同じ 2,048 か所を読む</text>
+      <text x="20" y="300" font-size="11.5" fill="#4a5d54">選ばれた位置ごとの重みはヘッドごとに違う。選ばれなかった KV も次のトークンで選ばれうるので捨てられない。</text>
+    </svg>
+    <figcaption>図 2. Nano の Sparse MQA。数字は <code>params.json</code> (<code>n_heads</code>=16, <code>n_kv_heads</code>=1, <code>dsa.n_heads</code>=4, <code>dsa.head_dim</code>=128, <code>dsa.topk</code>=2048) と <code>sparse_mqa.py</code> の docstring (FP8 の 1 行 528 バイト) から。下の 2 本の棒は長さの比が 2,048 : 1,048,576。</figcaption>
+  </figure>
+  <p><b>MQA (Multi-Query Attention)</b> は、すべての Query ヘッドが K と V を 1 組だけ共有する形です (<a href="./attn-mqa-gqa.html">第 2 章</a>)。GQA を極端にしたもので、KV キャッシュがヘッド数に比例しなくなります。コードでは KV の 1 行が <b>528 バイト</b>で、256 次元の K と V を FP8 (1 要素 1 バイト) で 512 バイト、残りが 128 要素ごとの倍率です。これを softmax 層の数だけ足すと、1 トークンあたり Nano で 8 x 528 = <b>4,224 バイト</b>、Flash で 12 x 528 = <b>6,336 バイト</b>です。indexer が使う鍵の分はここに入っていません。比べる相手として、同じ 8 層を 16 ヘッドの MHA にして BF16 で持つと、1 層だけで 16 x 256 x 2 (K と V) x 2 バイト = 16,384 バイトになります。</p>
+  <p><b>indexer</b> は <a href="./attn-dsa.html">第 5 章の DSA</a> から借りた部分です。本物の注意の前に小さな注意 (Nano は 4 ヘッド、Flash は 8 ヘッド、どちらも 128 次元) で過去の全トークンに点数を付け、上位 2,048 か所だけを本物の注意に渡します。DeepSeek-V3.2 の DSA は MLA の上に載っていましたが、Mistral 5 は <b>MQA の上に載せた</b>ので、選んだ 2,048 か所は 16 本の Query ヘッドすべてで共通です。第 16 章の <a href="./attn-msa2.html">MSA2</a> も shared-KV MQA と indexer を組み合わせており、同じ月に 2 社が同じ方向を選んだことになります。</p>
+  <p>点数付けそのものは過去の全トークンに対して行うので、計算量が完全に $O(Nk)$ になるわけではありません。重い本物の注意が読む量が 2,048 で頭打ちになり、indexer の分は軽い計算で全体をなめる、という分担です。KV キャッシュは全トークン分を持ち続けます。</p>
+  <p>コードの層ごとの設定 (<code>layer_pattern.py</code>) には、indexer を持たず、前の層が選んだ位置を使い回すモードもあります。ただし公開された Nano と Flash の <code>dsa.sharing</code> を数えると、softmax 層はすべて <code>full</code> (自分の indexer を持つ) で、使い回しは使われていません。</p>
+</section>
+
+<section id="s3">
+  <h2><span class="num">3</span>残りの層 — Gated DeltaProduct</h2>
+  <p class="lead">ブロックの 8 割は Gated DeltaProduct です。これは <a href="./attn-deltanet.html">第 7 章の Gated DeltaNet</a> の、1 トークンでの書き込みを 1 回から 3 回に増やしたものです。</p>
+  <figure>
+    <svg viewBox="0 0 880 250" role="img" aria-label="Gated DeltaNet と Gated DeltaProduct の 1 トークンの処理を比べた図">
+      <defs><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5d54"/></marker></defs>
+      <text x="20" y="24" font-size="13" font-weight="700" fill="#10241b">Gated DeltaNet (Qwen3-Next など): 1 トークンで 1 回書く</text>
+      <g font-size="12" text-anchor="middle">
+        <rect x="20" y="38" width="90" height="34" rx="6" fill="#10241b"/><text x="65" y="60" fill="#fff">状態 S</text>
+        <rect x="140" y="38" width="100" height="34" rx="6" fill="#e6eef8" stroke="#1d4e8f"/><text x="190" y="60" fill="#1d4e8f">減衰 α</text>
+        <rect x="270" y="38" width="150" height="34" rx="6" fill="#e8f4ec" stroke="#1f7a4d"/><text x="345" y="60" fill="#1f7a4d">delta 則 (k, v, β)</text>
+        <rect x="720" y="38" width="120" height="34" rx="6" fill="#fdf3e2" stroke="#8a5a12"/><text x="780" y="60" fill="#8a5a12">q で 1 回読む</text>
+      </g>
+      <path d="M110 55 L138 55 M240 55 L268 55 M420 55 L718 55" stroke="#4a5d54" stroke-width="1.5" marker-end="url(#ag)"/>
+      <text x="20" y="124" font-size="13" font-weight="700" fill="#10241b">Gated DeltaProduct (Mistral 5): 1 トークンで 3 回書いてから 1 回読む</text>
+      <g font-size="12" text-anchor="middle">
+        <rect x="20" y="138" width="90" height="34" rx="6" fill="#10241b"/><text x="65" y="160" fill="#fff">状態 S</text>
+        <rect x="140" y="138" width="100" height="34" rx="6" fill="#e6eef8" stroke="#1d4e8f"/><text x="190" y="160" fill="#1d4e8f">減衰 α</text>
+        <rect x="270" y="138" width="130" height="34" rx="6" fill="#e8f4ec" stroke="#1f7a4d"/><text x="335" y="160" fill="#1f7a4d">delta 則 1 回目</text>
+        <rect x="420" y="138" width="130" height="34" rx="6" fill="#e8f4ec" stroke="#1f7a4d"/><text x="485" y="160" fill="#1f7a4d">2 回目</text>
+        <rect x="570" y="138" width="130" height="34" rx="6" fill="#e8f4ec" stroke="#1f7a4d"/><text x="635" y="160" fill="#1f7a4d">3 回目</text>
+        <rect x="720" y="138" width="120" height="34" rx="6" fill="#fdf3e2" stroke="#8a5a12"/><text x="780" y="160" fill="#8a5a12">q で 1 回読む</text>
+      </g>
+      <path d="M110 155 L138 155 M240 155 L268 155 M400 155 L418 155 M550 155 L568 155 M700 155 L718 155" stroke="#4a5d54" stroke-width="1.5" marker-end="url(#ag)"/>
+      <text x="335" y="192" font-size="11.5" fill="#4a5d54" text-anchor="middle">k₁, v₁, β₁</text>
+      <text x="485" y="192" font-size="11.5" fill="#4a5d54" text-anchor="middle">k₂, v₂, β₂</text>
+      <text x="635" y="192" font-size="11.5" fill="#4a5d54" text-anchor="middle">k₃, v₃, β₃</text>
+      <text x="20" y="228" font-size="11.5" fill="#4a5d54">状態 S の大きさはどちらも同じ。増えるのは 1 トークンあたりの書き込みの回数と、k, v, β を作る射影だけ。</text>
+    </svg>
+    <figcaption>図 3. 1 トークンの処理の比較。順番は <code>gdp.py</code> の <code>gated_delta_net_prefill</code> の docstring「each token applies its decay, then its num_householder delta-rule updates, then reads the state with q」と、<code>params.json</code> の <code>gdp.num_householder</code>=3 から。</figcaption>
+  </figure>
+  <p>Gated DeltaNet は、固定サイズの行列 $S$ に、トークンごとに 1 回「鍵 $k$ の向きの古い値を消して、新しい値 $v$ を書く」操作 (delta 則) をかけます。Gated DeltaProduct は、これを<b>別々の $k, v, \beta$ で 3 回続けてかけ、そのあと 1 回だけ読みます</b>。式で書くと次のとおりです。</p>
+  <div class="mj">$$S^{(0)} = \alpha_t\, S_{t-1},\qquad S^{(j)} = S^{(j-1)}\big(I - \beta_{t,j}\, k_{t,j} k_{t,j}^{\top}\big) + \beta_{t,j}\, v_{t,j} k_{t,j}^{\top}\quad (j = 1, 2, 3),\qquad S_t = S^{(3)}$$</div>
+  <p>前のトークンまでの状態 $S_{t-1}$ から見ると、$\alpha_t \prod_{j=1}^{3} (I - \beta_{t,j} k_{t,j} k_{t,j}^{\top})$ という 3 つの行列の積が掛かることになります。</p>
+  <p>$I - \beta k k^{\top}$ は、$\beta = 2$ のとき鏡に映す変換 (Householder 変換) になる形で、これを掛け合わせることから DeltaProduct の名前が来ています (<a href="https://arxiv.org/abs/2502.10297" target="_blank" rel="noopener">Siems ほか, arXiv:2502.10297, 2025-02</a>)。1 回の更新で表せる状態の変化は「1 方向だけを直す」ものに限られますが、3 回の積なら 3 方向を同時に動かせます。論文はこれを、線形 RNN が苦手な「状態を正確に追い続ける」課題に効く工夫として提案しました。コードでは 3 回の更新を 3 つの連続したステップとして既存の chunked gated delta rule のカーネルに流しており (<code>_expand_householder_updates</code>)、この部分の計算量はトークン数の 3 倍分になります。</p>
+  <p>状態の大きさは更新回数に関係なく決まります。Nano の 1 層は 24 ヘッド x 鍵 128 次元 x 値 64 次元 = 196,608 要素で、float32 で数えると 768 KiB、32 層で 1 系列あたり <b>24 MiB</b> です。文脈が 1 トークンでも 100 万トークンでもこの値は変わりません。Flash は 40 ヘッド、40 層なので 1 系列あたり 50 MiB です。</p>
+  <p>もう 1 つの小さな違いは出力の正規化です。Raschka の図にあるとおり、Qwen3-Next は RMSNorm を出力ゲートの前に掛け、Mistral 5 はゲートの後に掛けます。コードでは <code>RMSNormGated(..., norm_before_gate=False)</code> で、設定ファイルでは <code>gdp.output_gate</code> が <code>"mamba2"</code> (Mamba-2 と同じ順) になっています。</p>
+</section>
+
+<section id="s4">
+  <h2><span class="num">4</span>Shortcut Latent MoE — 注意を待たずに選ぶ</h2>
+  <p class="lead">FFN の MoE は、Nemotron の Latent MoE に近道 (shortcut) を足したものです。近道の意味は「注意の出力を待たない」ことです。</p>
+  <figure>
+    <svg viewBox="0 0 880 270" role="img" aria-label="Shortcut Latent MoE の計算の流れを時間で並べた図">
+      <defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5d54"/></marker></defs>
+      <text x="20" y="22" font-size="13" font-weight="700" fill="#10241b">1 ブロックの中の計算 (左から右へ時間が進む)</text>
+      <rect x="20" y="110" width="110" height="40" rx="6" fill="#10241b"/><text x="75" y="134" font-size="12" fill="#fff" text-anchor="middle">ブロックの入力</text>
+      <g font-size="12" text-anchor="middle">
+        <rect x="170" y="50" width="100" height="34" rx="6" fill="#e8f4ec" stroke="#1f7a4d"/><text x="220" y="72" fill="#1f7a4d">RMSNorm</text>
+        <rect x="290" y="50" width="330" height="34" rx="6" fill="#1f7a4d"/><text x="455" y="72" fill="#fff">注意 (Sparse MQA か Gated DeltaProduct)</text>
+        <rect x="636" y="50" width="134" height="34" rx="6" fill="#e8f4ec" stroke="#1f7a4d"/><text x="703" y="72" fill="#1f7a4d">共有エキスパート</text>
+        <rect x="170" y="176" width="100" height="34" rx="6" fill="#fdf3e2" stroke="#8a5a12"/><text x="220" y="198" fill="#8a5a12">shortcut_norm</text>
+        <rect x="290" y="176" width="100" height="34" rx="6" fill="#fdf3e2" stroke="#8a5a12"/><text x="340" y="198" fill="#8a5a12">router</text>
+        <rect x="410" y="176" width="120" height="34" rx="6" fill="#fdf3e2" stroke="#8a5a12"/><text x="470" y="198" fill="#8a5a12">潜在次元へ縮める</text>
+        <rect x="550" y="176" width="210" height="34" rx="6" fill="#8a5a12"/><text x="655" y="198" fill="#fff">選んだ 10 エキスパート</text>
+        <rect x="790" y="110" width="70" height="40" rx="6" fill="#10241b"/><text x="825" y="134" fill="#fff">足す</text>
+      </g>
+      <path d="M130 120 C150 120 150 67 168 67 M130 140 C150 140 150 193 168 193" stroke="#4a5d54" stroke-width="1.5" fill="none" marker-end="url(#ak)"/>
+      <path d="M270 67 L288 67 M620 67 L634 67 M270 193 L288 193 M390 193 L408 193 M530 193 L548 193" stroke="#4a5d54" stroke-width="1.5" marker-end="url(#ak)"/>
+      <path d="M770 67 C782 67 776 120 788 124 M760 193 C780 193 772 140 788 136" stroke="#4a5d54" stroke-width="1.5" fill="none" marker-end="url(#ak)"/>
+      <text x="455" y="108" font-size="11.5" fill="#1f7a4d" text-anchor="middle">注意の出力が要るのは共有エキスパートだけ</text>
+      <text x="455" y="238" font-size="11.5" fill="#8a5a12" text-anchor="middle">こちらの段は注意と同じ時間帯に計算できる (Flash では 5,632 次元を 1,536 次元に縮めてから)</text>
+    </svg>
+    <figcaption>図 4. Shortcut Latent MoE の流れ。<code>model.py</code> の <code>MistralLarge5DecoderLayer</code> は、ブロックの最初に注意の入力 (<code>input_layernorm</code>) と近道の入力 (<code>shortcut_norm</code> から <code>routed_expert_down_proj</code>) を同時に読み出し、<code>moe.py</code> の <code>routed_prologue</code> が近道の入力から router の点数と縮めた入力を作る。</figcaption>
+  </figure>
+  <p>普通の Transformer では、FFN は注意の出力を受け取ってから動きます。Mistral 5 の MoE では、<b>router (どのエキスパートに送るかを決める部分) と 10 個の選ばれたエキスパートが、注意より前のブロックの入力を使います</b>。注意の出力を必要とするのは、全トークンが通る共有エキスパート 1 個だけです。そのため、活性な 11 個のうち 10 個を注意と同じ時間帯に計算できます。MoE の通信 (エキスパートが別の GPU にあるときの送受信) を注意の計算の裏に隠せる、というのがこの形の狙いだと読めます。ただし、それでどれだけ速くなったかの数字は、確認した範囲では公開されていません。</p>
+  <p><b>Latent</b> の部分は Nemotron と同じで、選ばれたエキスパートは隠れ次元より小さい潜在次元で計算します。Flash では 5,632 次元を 1,536 次元に、Nano では 3,072 次元を 768 次元に縮めてから送ります。エキスパートは 512 個で、Nemotron 3 Super が 1 トークンに 22 個を選ぶのに対し、Mistral 5 は 10 個を選びます (Raschka の解説による)。</p>
+</section>
+
+<section id="s5">
+  <h2><span class="num">5</span>解説に出てこない設定</h2>
+  <p class="lead">Raschka の解説は 3 つの工夫に絞っていますが、設定ファイルとコードには、ほかにもこのシリーズの話題につながる設定があります。どれも値は読めますが、効果を示した資料は見つけていません。</p>
+  <table>
+    <tr><th>設定</th><th>値</th><th>意味</th><th>シリーズの関連章</th></tr>
+    <tr><td>位置符号化</td><td><code>nope: "nope"</code>, <code>dsa.rope_head_dim: 0</code></td><td>softmax 層でも indexer でも RoPE を使わない (NoPE)。位置の情報は Gated DeltaProduct 層の再帰が運ぶと考えられる</td><td><a href="./rope-explainer.html">第 12 章 RoPE と NoPE</a>、<a href="./paper-kimi-k3.html">第 11 章 Kimi K3</a> も全 MLA 層で NoPE</td></tr>
+    <tr><td>残差の流れ</td><td><code>wide_residual.num_residuals: 3</code></td><td>残差接続を 1 本ではなく 3 本の流れで持つ (<code>WideResidualConnection</code>)。各層が 3 本をどう読み書きするかの細部は、この章では読み切れていない</td><td><a href="./paper-kimi-k3.html">第 11 章</a> の Attention Residuals も深さ方向の繋ぎ方を変える工夫</td></tr>
+    <tr><td>KV キャッシュの精度</td><td><code>dsa.fp8_kv_cache: true</code></td><td>FP8 の KV キャッシュで学習したので、推論も FP8 の KV で読む (1 行 528 バイト)</td><td><a href="./attn-mla.html">第 3 章</a> の KV 量子化</td></tr>
+    <tr><td>indexer の精度</td><td><code>dsa.fp8_indexer: true</code></td><td>indexer の計算を FP8 で行う</td><td><a href="./attn-dsa.html">第 5 章 DSA</a></td></tr>
+    <tr><td>エキスパートの重み</td><td><code>moe.experts_fake_quant: "mxfp4"</code></td><td>設定の名前から、学習中にエキスパートの重みを MXFP4 (4 ビット) に丸めた状態を経験させたと読める。配布される重みも MXFP4 で詰めてある (<code>PackMxfp4RoutedExperts</code>)</td><td>—</td></tr>
+    <tr><td>先読み</td><td><code>mtp.n_layers: 1</code>, <code>mtp.depth: 3</code></td><td>複数トークンを先読みする頭 (multi-token prediction) を持つ。投機的デコードに使える</td><td>—</td></tr>
+  </table>
+</section>
+
+<section id="s6">
+  <h2><span class="num">6</span>性能について言えること</h2>
+  <p class="lead">ここに挙げる数字はすべて他者の測定の引用で、この章では測っていません。</p>
+  <table>
+    <tr><th>#</th><th>なぜ</th><th>どう測った</th><th>他の選択肢</th><th>結果</th><th>関連</th></tr>
+    <tr><td>1</td><td>同じ規模の他モデルと賢さを比べる</td><td>Artificial Analysis の Intelligence Index v5.0.2 (2026-12-17 時点、Mistral 5 は推論の強さ最大)</td><td>DeepSeek-V4.1-Flash-1214</td><td class="n">Flash 40.38、DeepSeek 40.64、Nano 35.64</td><td>Raschka の図 6</td></tr>
+    <tr><td>2</td><td>coding agent として比べる</td><td>同じく Coding Agent Index v2.1、各社の harness で実行</td><td>DeepSeek Harness 上の DeepSeek-V4.1-Flash-1214</td><td class="n">Flash 43.07、DeepSeek 48.99、Nano 31.27</td><td>ベンチの組が #1 と違うので差を harness のせいとは言えない</td></tr>
+    <tr><td>3</td><td>手元の 1 台で動くか</td><td>Raschka が DGX Spark で llama.cpp、エキスパートだけ MXFP4 の GGUF、文脈 8,192、256 トークン生成</td><td>Qwen4-35B-A3B (Q4_K_M)</td><td class="n">Nano は毎秒約 22 トークン。Qwen4 は n-gram 表を SSD に逃がしても約 2.5 倍速く、ピークのメモリが 34.4 GiB 少ない</td><td>Raschka の表 1</td></tr>
+    <tr><td>4</td><td>文脈長でメモリがどう増えるか</td><td>同じ環境で文脈の上限だけを変えた</td><td>上限 8,192</td><td class="n">上限 1,048,576 で 77.5 GiB、8,192 で 56.2 GiB (差 21.3 GiB)</td><td>実際に 100 万トークンを入れたわけではない</td></tr>
+  </table>
+  <p>#4 の差 21.3 GiB は、softmax の 8 層だけが文脈に比例して KV を持つ構成で、100 万トークン分の場所を取っても増えるのはこの程度、という目安になります。Raschka によると、30,720 トークンの入力で上限を 32k にしたときに減った 20.7 GiB のうち、半分ほどが KV キャッシュ、残りが llama.cpp の作業用の領域でした。llama.cpp の KV の持ち方は FP16 の設定なので、第 2 節の FP8 の 528 バイトとはそのまま比べられません。</p>
+</section>
+
+<section id="s7">
+  <h2><span class="num">7</span>まだ分からないこと</h2>
+  <ul>
+    <li>各工夫の効き目。MQA と GQA、Gated DeltaProduct と Mamba-2、近道ありとなしを比べた結果は、確認した範囲では公開されていません。Mistral の発表で確認した範囲は評価の結果が中心で、設計の切り分けは見当たりませんでした。</li>
+    <li>近道で注意と MoE を重ねたときに、実際にどれだけ時間が縮むか。</li>
+    <li>3 回の Householder 更新が、この規模の言語モデルで何に効いているか。DeltaProduct の論文は状態を追う課題と小さなモデルでの評価です。</li>
+    <li>NoPE の softmax 層と indexer で、長い文脈の位置をどう区別しているか。</li>
+    <li>どちらもプレビュー版で、Mistral は今後も改善すると書いています。数字は変わりえます。</li>
+  </ul>
+</section>
+
+<section id="s8">
+  <h2><span class="num">8</span>まとめ</h2>
+  <div class="key">
+    Mistral 5 は、このシリーズで見てきた部品を組み合わせたモデルです。<b>KV を減らす</b>側からは MQA (第 2 章) と DSA の indexer (第 5 章) を重ね、<b>状態で済ませる</b>側からは Gated DeltaNet (第 7 章) を 1 トークン 3 回の書き込みに強めた Gated DeltaProduct を使い、それを 4 対 1 ほどで混ぜています。注意とは別に、MoE を注意の前の入力で動かして計算を重ねる、という<b>ブロックの中の並べ方</b>にも手を入れました。
+  </div>
+  <p>参考資料: <a href="https://x.com/rasbt/status/2133918364170965102" target="_blank" rel="noopener">Sebastian Raschka, Mistral 5 Architecture Notes</a> ・ <a href="https://mistral.ai/news/mistral-5/" target="_blank" rel="noopener">Mistral 5. Nano and Flash (Mistral AI)</a> ・ <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview" target="_blank" rel="noopener">NemoChonk-Nano-95B-A7B-Preview</a> ・ <a href="https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview" target="_blank" rel="noopener">NemoChonk-Flash-422B-A24B-Preview</a> ・ <a href="https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3/vllm/models/mistral/mistral_large5/nvidia" target="_blank" rel="noopener">vLLM 実装 (commit 16916ca)</a> ・ <a href="https://arxiv.org/abs/2502.10297" target="_blank" rel="noopener">DeltaProduct (arXiv:2502.10297)</a></p>
+  <p class="fn">シリーズ目次へ → <a href="./attention-series-index.html">Attention の系統と進化</a> ・ 前の章 → <a href="./attn-msa2.html">16. MSA2</a></p>
+</section>
+</main>
+<script>window.MathJax={tex:{inlineMath:[['$','$'],['\\(','\\)']],displayMath:[['$$','$$']]}};</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</body>
+</html>
