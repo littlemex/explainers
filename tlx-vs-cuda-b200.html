@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TLX と CUDA を B200 で比べる: 速さと行数</title>
+<style>
+:root{--ink:#12241c;--ink2:#3c5a4c;--line:#d5e3da;--bg:#f6faf7;--card:#fff;
+--g:#1f7a4d;--g2:#2f9e63;--gp:#e8f4ec;--gd:#0f4a2e;--warn:#8a5a12;--warnbg:#fdf3e2;--bad:#8f2f2f;--badbg:#fbeceb;
+--b:#1d4e8f;--bp:#e6eef8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.85;font-size:16px;
+font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:36px 24px 90px}
+a{color:var(--g)}
+.nav{font-size:13.5px;color:var(--ink2);margin-bottom:18px}
+h1{font-size:25px;margin:0 0 12px;line-height:1.5;border-bottom:3px solid var(--g);padding-bottom:14px}
+h2{font-size:20px;margin:48px 0 12px;padding-left:12px;border-left:5px solid var(--g2)}
+h3{font-size:16.5px;margin:28px 0 8px;color:var(--gd)}
+.lead{background:var(--gp);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:0 0 10px}
+.lead b{color:var(--gd)}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:var(--gp);color:var(--gd);font-weight:600}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+td.no{background:var(--badbg)} td.y{background:#eef7f1}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:16px 0}
+.warn{background:var(--warnbg);border:1px solid #e6cf9e;border-radius:10px;padding:14px 16px;margin:16px 0}
+.warn b{color:var(--warn)}
+.bad{background:var(--badbg);border:1px solid #e7bdba;border-radius:10px;padding:14px 16px;margin:16px 0}
+.bad b{color:var(--bad)}
+.note{background:var(--bp);border:1px solid #bed3ea;border-radius:10px;padding:14px 16px;margin:16px 0}
+.note b{color:var(--b)}
+pre{background:#10241b;color:#dff1e6;padding:14px 16px;border-radius:9px;overflow-x:auto;
+font-size:12.6px;line-height:1.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre .c{color:#8fd6b4} pre .r{color:#ffb3ac} pre .o{color:#ffd79a} pre .k{color:#9ecbff}
+code{background:var(--gp);padding:1px 5px;border-radius:4px;font-size:13.5px;
+font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre code{background:none;color:inherit;padding:0;font-size:inherit}
+figure{margin:22px 0;text-align:center}
+figcaption{font-size:13.5px;color:var(--ink2);margin-top:8px;text-align:left}
+ul,ol{padding-left:22px} li{margin:5px 0}
+.foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);font-size:13.5px;color:var(--ink2)}
+.big{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}
+.big>div{flex:1 1 220px;text-align:center;border:1px solid var(--line);border-radius:10px;padding:14px 10px;
+background:var(--card)}
+.big b{display:block;font-size:28px;line-height:1.15;color:var(--gd);font-variant-numeric:tabular-nums}
+.big span{font-size:12.5px;color:var(--ink2)}
+.who{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}
+.who>div{flex:1 1 300px;border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card)}
+.who h4{margin:0 0 6px;font-size:15.5px;color:var(--gd)}
+.who p{margin:4px 0;font-size:14px;color:var(--ink2)}
+.who .t{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:20px;margin-bottom:6px;
+background:var(--g);color:#fff}
+.who .t.b{background:var(--b)}
+pre{position:relative}
+.copy{position:absolute;top:6px;right:6px;font:12px ui-monospace,Menlo,monospace;background:#1f7a4d;color:#fff;
+border:0;border-radius:5px;padding:3px 9px;cursor:pointer;opacity:.85}
+.copy:hover{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="nav"><a href="index.html">全体の目次</a> &nbsp;/&nbsp; TLX と CUDA を B200 で比べる</p>
+
+<h1>TLX で書いたカーネルは、CUDA で直接書いたものとどれくらい違うのか<br>B200 で速さと行数を測った</h1>
+
+<div class="lead">
+<p><b>結論から。</b>行列のかけ算 (GEMM) では、<b>TLX は cuBLAS の 63〜102 % で、行数は CUDA で直接書いた場合とほとんど変わらない</b> (カーネル部分で 648 行と 297 行に共通部 265 行)。速さの差を決めていたのは書き方ではなく、形ごとの設定の選び方だった。TLX に設定を自分で探させると、16 個の形のほぼ全部で cuBLAS に並ぶか上回る。attention (注意機構) では、マスクなしの順方向だけ <b>TLX が FA4 より 14〜23 % 速い</b>。ただし誤差は約 2 倍に増え、因果マスクありでは逆に FA4 の 67〜86 % にとどまる。</p>
+<p style="margin-bottom:0"><b>この文書でやったこと。</b>NVIDIA B200 (GPU 8 枚の機械 1 台) を借り、TLX、cuBLAS、人が CUDA で直接書いた GEMM、CUTLASS、CuTe DSL、Triton、FA4、cuDNN を同じ形と同じ測り方で比べた。途中で、入力データの中身だけで速さが 1.6 倍変わる落とし穴と、GPU が違うと同じ測定でも最大 40 % ずれる問題に当たった。そのため最後は、1 台の GPU の上で全員を交互に測る方法に切り替えた。</p>
+</div>
+
+<h2>1. 要約表</h2>
+
+<table>
+<tr><th>#</th><th>なぜ</th><th>どう測った</th><th>他の選択肢</th><th>結果</th><th>関連</th></tr>
+<tr><td>1</td><td>TLX が CUDA より楽に書けるかを知りたい</td><td>空行とコメントを除いた行数を、同じ GEMM (Blackwell の warp 分業版) で数えた</td><td>ファイル全体の行数 (設定表や他の版が混ざる)</td><td>TLX のカーネル部分は 648 行で、CUDA で直接書いた版 (297 行と共通部 265 行) とほぼ同じ。CUTLASS C++ は利用者が書くのは 103 行だが、裏で使う部品が 3,896 行ある</td><td>2 節</td></tr>
+<tr><td>2</td><td>同じカーネルでも測り方で数字が変わるのかを確かめたい</td><td>cuBLAS の同じ形に、中身だけ違う 4 種類のデータを入れた</td><td>付属の例の既定データ (整数) のまま比べる</td><td>正規分布 1,351、全部ゼロ 2,162 TFLOPS。値が乱雑なほど電力を食ってクロックが下がる。全部の比較を正規分布に揃えた</td><td>3 節</td></tr>
+<tr><td>3</td><td>GPU 1 枚ごとの差がどれくらいあるかを知りたい</td><td>同じ測定を別の GPU で 2 回流した</td><td>1 回だけ測る</td><td>大きい正方形は ±3 % 以内。細長い形と K の小さい形は -27〜+40 % ずれた。そこで 1 台の上で交互に 15 周測る方法に変え、4 台で繰り返した。4 台の比はそろった</td><td>3 節</td></tr>
+<tr><td>4</td><td>GEMM で TLX が cuBLAS にどこまで迫るかを見たい</td><td>bf16、13 個の形、交互に 15 周、4 台の中央値</td><td>別々のプロセスで測って並べる</td><td>TLX は 63〜102 %。正方形で 80〜102 % (K が 1024 の GB1 が 80 %)、縦に細長い GB7 で 63 %</td><td>4 節</td></tr>
+<tr><td>5</td><td>CUDA で直接書いたものと比べたい</td><td>#4 と同じ並びで learn-cuda の v7a と v7c</td><td>自分で CUDA を書く (時間がかかりすぎる)</td><td>K が 4096 以下の正方形では cuBLAS の 98〜100 %。K の大きい形 (GB13〜16) では 52〜57 % に落ちる。TLX はそこで 88〜95 %</td><td>4 節</td></tr>
+<tr><td>6</td><td>TLX の弱い形が書き方のせいか設定のせいかを分けたい</td><td>fp16 で TLX の自動調整 (設定を自分で探す機能) を使った</td><td>既定の設定のまま</td><td>自動調整なら GB6 で 671 TFLOPS (cuBLAS は 499)、GB12 は 909 で cuBLAS と同じ。弱さは設定の選び方だった</td><td>4 節</td></tr>
+<tr><td>7</td><td>attention でも同じことが言えるかを見たい</td><td>bf16、ヘッドの次元 128、TLX と FA4 と cuDNN を交互に 9 周、2 台</td><td>論文の表をそのまま引用する</td><td>マスクなしの順方向は FA4 の 114〜123 % (系列長 2048 以上)。因果マスクありの順方向は 67〜86 %</td><td>5 節</td></tr>
+<tr><td>8</td><td>速さが精度と引き換えかを確かめたい</td><td>fp64 で計算した答えとの差の平均</td><td>速さだけ比べる</td><td>マスクなしでは TLX の誤差の平均が FA4 の 2.2〜2.3 倍。因果マスクありでは同じ</td><td>5 節</td></tr>
+<tr><td>9</td><td>サンプルが特定の形だけに作り込まれていないか見たい</td><td>TLX の attention のソースを読んだ</td><td>動いた結果だけを見る</td><td>論文の形 (バッチ 4、ヘッド 48 など) をそのまま判定して専用の道に入る分岐があった。今回の測定はその道を通っていない</td><td>5 節</td></tr>
+</table>
+
+<h2>2. TLX はどこにいる道具か、そして行数</h2>
+
+<p>GPU のカーネルを書く道具は、<b>人が自分で決める範囲の広さ</b>で並べるとわかりやすい。CUDA C++ を直接書くと、どのデータをいつどこへ運ぶか、どの warp (32 本のスレッドの組) が何をするかを全部自分で決める。Triton は逆で、ブロック単位の計算だけを書けば、残りはコンパイラが決める。TLX (Triton Low-Level Extensions、Meta が作った Triton の拡張) はその間にいる。Triton の書き方のまま、warp の分業、TMA (メモリの塊をまとめて運ぶ専用の仕組み)、mbarrier (待ち合わせの合図)、TMEM (Blackwell の行列計算用の作業メモリ) を自分で指定できる。</p>
+
+<figure>
+<svg viewBox="0 0 880 300" width="100%" style="max-width:880px" role="img" aria-label="GEMM を書く道具を、人が決める範囲の広さの順に並べ、行数を添えた図">
+<text x="20" y="22" font-size="12.5" fill="#0f4a2e" font-weight="600">人が自分で決める範囲 (広いほど細かく制御できるが、書く量が増える)</text>
+<rect x="250" y="40" width="600" height="26" rx="5" fill="#10241b" fill-opacity="0.85"/>
+<text x="240" y="57" font-size="12.5" fill="#12241c" text-anchor="end">CUDA C++ を直接 (learn-cuda v7)</text>
+<text x="842" y="57" font-size="11.5" fill="#ffffff" text-anchor="end">297 行 + 共通部 265 行</text>
+<rect x="250" y="82" width="492" height="26" rx="5" fill="#1d4e8f" fill-opacity="0.85"/>
+<text x="240" y="99" font-size="12.5" fill="#12241c" text-anchor="end">CUTLASS C++ (例 70)</text>
+<text x="734" y="99" font-size="11.5" fill="#ffffff" text-anchor="end">利用者 103 行 + 部品 3,896 行</text>
+<rect x="250" y="124" width="384" height="26" rx="5" fill="#1d4e8f" fill-opacity="0.85"/>
+<text x="240" y="141" font-size="12.5" fill="#12241c" text-anchor="end">CuTe DSL (Python)</text>
+<text x="642" y="141" font-size="11.5" fill="#3c5a4c" text-anchor="start">カーネル部 968 行</text>
+<rect x="250" y="166" width="276" height="26" rx="5" fill="#1f7a4d" fill-opacity="0.85"/>
+<text x="240" y="183" font-size="12.5" fill="#12241c" text-anchor="end">TLX (Triton の拡張)</text>
+<text x="534" y="183" font-size="11.5" fill="#3c5a4c" text-anchor="start">カーネル部 648 行</text>
+<rect x="250" y="208" width="168" height="26" rx="5" fill="#2f9e63" fill-opacity="0.85"/>
+<text x="240" y="225" font-size="12.5" fill="#12241c" text-anchor="end">Triton (チュートリアル 09)</text>
+<text x="426" y="225" font-size="11.5" fill="#3c5a4c" text-anchor="start">カーネル 49 行</text>
+<rect x="250" y="250" width="72" height="26" rx="5" fill="#2f9e63" fill-opacity="0.85"/>
+<text x="240" y="267" font-size="12.5" fill="#12241c" text-anchor="end">Triton (素直な書き方)</text>
+<text x="330" y="267" font-size="11.5" fill="#3c5a4c" text-anchor="start">34 行</text>
+<text x="250" y="292" font-size="11.5" fill="#3c5a4c">棒の長さは行数ではなく「人が決める範囲」の目安。行数は空行とコメントを除いて数えた。</text>
+</svg>
+<figcaption>GEMM を書く 6 つの方法。CUDA C++ と TLX の行数はほとんど同じで、差はむしろ「どこまで読みやすい形で書けるか」にある。CUTLASS は利用者の行数が少ないが、それは部品の 3,896 行を使っているから。</figcaption>
+</figure>
+
+<p>行数は、空行とコメントを除いて数えた (自作の数え上げスクリプト <code>/Users/akazawt/tmp/cuda/tlx2/locn.py</code>)。ファイル全体ではなく、同じ仕事をする部分どうしを比べている。</p>
+
+<table>
+<tr><th>道具</th><th>数えた範囲</th><th>行数</th><th>注意</th></tr>
+<tr><td>CUDA C++ を直接 (learn-cuda <code>02_matmul_sm100/matmul_v7.cu</code>)</td><td>カーネルと起動部</td><td class="n">297</td><td>ほかに共通部 <code>common.h</code> 180 行と <code>matmul.cpp</code> 85 行。対応する形は M と N が 256 の倍数、K が 64 の倍数、bf16 だけ</td></tr>
+<tr><td>TLX (<code>blackwell_gemm_ws.py</code>)</td><td>@triton.jit のカーネル部分</td><td class="n">648</td><td>ファイル全体は 1,284 行。形ごとの設定表 (234 行) と前処理が大きい</td></tr>
+<tr><td>CuTe DSL (<code>dense_gemm_persistent.py</code>)</td><td>カーネルのクラス</td><td class="n">968</td><td>うち実際の GPU 上の本体は 316 行、入力の確認が 231 行</td></tr>
+<tr><td>CUTLASS C++ (例 70)</td><td>利用者が書く型の定義と起動</td><td class="n">103</td><td>裏で使う sm100 用の部品 6 つで 3,896 行</td></tr>
+<tr><td>Triton (チュートリアル 09、TMA と persistent)</td><td>カーネル</td><td class="n">49</td><td>warp 分業は <code>warp_specialize=True</code> の 1 語でコンパイラに任せる</td></tr>
+<tr><td>Triton (素直な書き方)</td><td>カーネル全体</td><td class="n">34</td><td>B200 では cuBLAS の 46〜84 %</td></tr>
+<tr><td>TLX attention (<code>blackwell_fa_ws_pipelined_persistent.py</code>)</td><td>順方向 / 逆方向 / 起動部</td><td class="n">2,707 / 2,480 / 479</td><td>1 ファイル 6,277 行</td></tr>
+<tr><td>FA4 (<code>flash_attn/cute</code>)</td><td>順方向 / 逆方向のファイル</td><td class="n">3,841 / 4,831</td><td>ほかに共通部が多数。CuTe DSL で書かれている</td></tr>
+</table>
+
+<div class="warn"><p style="margin:0"><b>論文の「約 200 行の Python で、CUDA なら数千行」という言い方は、今回のリポジトリには当てはまらない。</b>論文 (arXiv:2605.10905) と今のリポジトリでは版が違う。今のチュートリアルは形ごとの作り込みが増え、GEMM のカーネル部分で 648 行、attention は 5,000 行を超える。行数で TLX が勝つのは、CUTLASS の部品まで数に入れた場合と、FA4 の attention と比べた場合 (順方向で 2,707 行と 3,841 行) だけだった。</p></div>
+
+<h2>3. 測り方の落とし穴 2 つ</h2>
+
+<h3>入力データの中身で速さが変わる</h3>
+
+<p>最初に CUTLASS と CuTe DSL の付属の例を動かすと、cuBLAS より 2〜3 割速い数字 (1,700〜1,900 TFLOPS) が出た。調べると、付属の例は入力を小さな整数で埋めていた。B200 は電力の上限に当たるとクロックを下げる。値が乱雑なデータはビットの切り替わりが多く、電力を多く食う。だから<b>同じカーネルでも、入れるデータで速さが変わる</b>。</p>
+
+<figure>
+<svg viewBox="0 0 880 170" width="100%" style="max-width:880px" role="img" aria-label="入力データの値が電力を通じて速さを変える流れ">
+<defs><marker id="ar1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker></defs>
+<rect x="20" y="40" width="195" height="86" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/>
+<text x="117" y="66" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">入力の値</text>
+<text x="117" y="88" font-size="11.5" fill="#3c5a4c" text-anchor="middle">整数やゼロだと</text>
+<text x="117" y="106" font-size="11.5" fill="#3c5a4c" text-anchor="middle">ビットがあまり変わらない</text>
+<path d="M217 83 L233 83" stroke="#3c5a4c" stroke-width="2" marker-end="url(#ar1)"/>
+<rect x="235" y="40" width="195" height="86" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/>
+<text x="332" y="66" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">消費電力</text>
+<text x="332" y="88" font-size="11.5" fill="#3c5a4c" text-anchor="middle">値が乱雑なほど</text>
+<text x="332" y="106" font-size="11.5" fill="#3c5a4c" text-anchor="middle">電力を多く食う</text>
+<path d="M432 83 L448 83" stroke="#3c5a4c" stroke-width="2" marker-end="url(#ar1)"/>
+<rect x="450" y="40" width="195" height="86" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/>
+<text x="547" y="66" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">クロック</text>
+<text x="547" y="88" font-size="11.5" fill="#3c5a4c" text-anchor="middle">電力の上限に</text>
+<text x="547" y="106" font-size="11.5" fill="#3c5a4c" text-anchor="middle">当たると下がる</text>
+<path d="M647 83 L663 83" stroke="#3c5a4c" stroke-width="2" marker-end="url(#ar1)"/>
+<rect x="665" y="40" width="195" height="86" rx="8" fill="#fbeceb" stroke="#8f2f2f"/>
+<text x="762" y="66" font-size="13" fill="#8f2f2f" text-anchor="middle" font-weight="600">測った速さ</text>
+<text x="762" y="88" font-size="11.5" fill="#3c5a4c" text-anchor="middle">同じカーネルで</text>
+<text x="762" y="106" font-size="11.5" fill="#3c5a4c" text-anchor="middle">1351 から 2162 TFLOPS</text>
+<text x="20" y="152" font-size="11.5" fill="#3c5a4c">cuBLAS の 8192 x 8192 x 16384 (fp16) を、中身だけ変えて測った。正規分布 1351、-8 から 8 の整数 1692、全部ゼロ 2162 TFLOPS。</text>
+</svg>
+<figcaption>データの中身が速さを変える流れ。付属の例の数字が速く見えたのは、カーネルが速いからではなくデータが「やさしい」からだった。今回の比較は全部、正規分布の乱数に揃えた。</figcaption>
+</figure>
+
+<table>
+<tr><th>K</th><th>正規分布</th><th>-8〜8 の整数</th><th>-2〜2 の整数</th><th>全部ゼロ</th></tr>
+<tr><td>1024</td><td class="n">1,439</td><td class="n">1,569</td><td class="n">1,799</td><td class="n">1,628</td></tr>
+<tr><td>4096</td><td class="n">1,380</td><td class="n">1,683</td><td class="n">1,711</td><td class="n">2,017</td></tr>
+<tr><td>16384</td><td class="n">1,351</td><td class="n">1,692</td><td class="n">1,733</td><td class="n">2,162</td></tr>
+</table>
+<p>cuBLAS、fp16、8192 x 8192 x K。単位は TFLOPS (1 秒に何兆回の計算をしたか)。正規分布に揃えると、CuTe DSL の GB1 は 1,783 から 1,409 に下がり、cuBLAS (1,447) とほぼ同じになった。</p>
+
+<h3>GPU が違うと数字がずれる</h3>
+
+<p>同じ測定を別の GPU で流し直すと、大きい正方形は ±3 % 以内に収まった。一方、縦に細長い形 (GB7) と K の小さい形 (GB12) では、-27 % から +40 % までずれた。これでは 10 % の差を「速い」と言えない。そこで <b>1 台の GPU の上で全員を 1 回ずつ、順番を毎回ずらしながら 15 周測る</b>方法 (<code>/Users/akazawt/tmp/cuda/exp6/bench_paired.py</code>) に切り替えた。途中で GPU が熱くなって遅くなっても、全員が同じだけ影響を受ける。これを 4 台の GPU で同時に流したところ、TLX と cuBLAS の比は 4 台の間で多くの形が数 % の幅に収まった。以下の GEMM の主な表はこの方法の数字である。</p>
+
+<p>時間の測り方は、20 回のならし運転のあと 100 回続けて起動し、その平均を 1 回分とする (CUTLASS と CuTe DSL の付属の例と同じ)。データは L2 キャッシュ (GPU の中の近いメモリ) に載った状態になる。</p>
+
+<h2>4. GEMM の結果</h2>
+
+<p>形は TLX の論文の Table 3 の 16 個 (GB1〜16) に、4096 の正方形を足した。手書き CUDA の版は 256 の倍数の形しか扱えないので、bf16 の表は 13 個になる。</p>
+
+<figure>
+<svg viewBox="0 0 880 484" width="100%" style="max-width:880px" role="img" aria-label="bf16 の GEMM で、cuBLAS を 100 とした TLX と手書き CUDA の速さ">
+<text x="210" y="20" font-size="12.5" fill="#0f4a2e" font-weight="600">cuBLAS を 100 としたときの速さ (4 台の GPU の中央値)</text>
+<rect x="210" y="30" width="14" height="10" fill="#1f7a4d"/><text x="230" y="39" font-size="11.5" fill="#3c5a4c">TLX (設定は既定の当て推量)</text>
+<rect x="410" y="30" width="14" height="10" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/><text x="430" y="39" font-size="11.5" fill="#3c5a4c">手書き CUDA (learn-cuda v7a)</text>
+<text x="200" y="66" font-size="12" fill="#12241c" text-anchor="end">SQ4096</text>
+<text x="200" y="79" font-size="10.5" fill="#3c5a4c" text-anchor="end">正方形</text>
+<rect x="210" y="56" width="390.0" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="66" font-size="11" fill="#0f4a2e" text-anchor="end">93</text>
+<rect x="210" y="69" width="410.0" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="79" font-size="11" fill="#1d4e8f" text-anchor="end">98</text>
+<text x="200" y="96" font-size="12" fill="#12241c" text-anchor="end">GB1</text>
+<text x="200" y="109" font-size="10.5" fill="#3c5a4c" text-anchor="end">正方形</text>
+<rect x="210" y="86" width="335.2" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="96" font-size="11" fill="#0f4a2e" text-anchor="end">80</text>
+<rect x="210" y="99" width="412.4" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="109" font-size="11" fill="#1d4e8f" text-anchor="end">98</text>
+<text x="200" y="126" font-size="12" fill="#12241c" text-anchor="end">GB2</text>
+<text x="200" y="139" font-size="10.5" fill="#3c5a4c" text-anchor="end">正方形</text>
+<rect x="210" y="116" width="371.2" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="126" font-size="11" fill="#0f4a2e" text-anchor="end">88</text>
+<rect x="210" y="129" width="416.1" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="139" font-size="11" fill="#1d4e8f" text-anchor="end">99</text>
+<text x="200" y="156" font-size="12" fill="#12241c" text-anchor="end">GB3</text>
+<text x="200" y="169" font-size="10.5" fill="#3c5a4c" text-anchor="end">正方形</text>
+<rect x="210" y="146" width="398.1" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="156" font-size="11" fill="#0f4a2e" text-anchor="end">95</text>
+<rect x="210" y="159" width="420.8" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="169" font-size="11" fill="#1d4e8f" text-anchor="end">100</text>
+<text x="200" y="186" font-size="12" fill="#12241c" text-anchor="end">GB4</text>
+<text x="200" y="199" font-size="10.5" fill="#3c5a4c" text-anchor="end">正方形</text>
+<rect x="210" y="176" width="420.5" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="186" font-size="11" fill="#0f4a2e" text-anchor="end">100</text>
+<rect x="210" y="189" width="392.3" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="199" font-size="11" fill="#1d4e8f" text-anchor="end">93</text>
+<text x="200" y="216" font-size="12" fill="#12241c" text-anchor="end">GB5</text>
+<text x="200" y="229" font-size="10.5" fill="#3c5a4c" text-anchor="end">正方形</text>
+<rect x="210" y="206" width="427.9" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="216" font-size="11" fill="#0f4a2e" text-anchor="end">102</text>
+<rect x="210" y="219" width="371.1" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="229" font-size="11" fill="#1d4e8f" text-anchor="end">88</text>
+<text x="200" y="246" font-size="12" fill="#12241c" text-anchor="end">GB7</text>
+<text x="200" y="259" font-size="10.5" fill="#3c5a4c" text-anchor="end">縦に細長い</text>
+<rect x="210" y="236" width="263.9" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="246" font-size="11" fill="#0f4a2e" text-anchor="end">63</text>
+<rect x="210" y="249" width="318.2" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="259" font-size="11" fill="#1d4e8f" text-anchor="end">76</text>
+<text x="200" y="276" font-size="12" fill="#12241c" text-anchor="end">GB9</text>
+<text x="200" y="289" font-size="10.5" fill="#3c5a4c" text-anchor="end">縦に細長い</text>
+<rect x="210" y="266" width="408.2" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="276" font-size="11" fill="#0f4a2e" text-anchor="end">97</text>
+<rect x="210" y="279" width="419.4" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="289" font-size="11" fill="#1d4e8f" text-anchor="end">100</text>
+<text x="200" y="306" font-size="12" fill="#12241c" text-anchor="end">GB12</text>
+<text x="200" y="319" font-size="10.5" fill="#3c5a4c" text-anchor="end">K が小さい</text>
+<rect x="210" y="296" width="349.9" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="306" font-size="11" fill="#0f4a2e" text-anchor="end">83</text>
+<rect x="210" y="309" width="354.2" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="319" font-size="11" fill="#1d4e8f" text-anchor="end">84</text>
+<text x="200" y="336" font-size="12" fill="#12241c" text-anchor="end">GB13</text>
+<text x="200" y="349" font-size="10.5" fill="#3c5a4c" text-anchor="end">K が大きい</text>
+<rect x="210" y="326" width="369.3" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="336" font-size="11" fill="#0f4a2e" text-anchor="end">88</text>
+<rect x="210" y="339" width="218.5" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="349" font-size="11" fill="#1d4e8f" text-anchor="end">52</text>
+<text x="200" y="366" font-size="12" fill="#12241c" text-anchor="end">GB14</text>
+<text x="200" y="379" font-size="10.5" fill="#3c5a4c" text-anchor="end">K が大きい</text>
+<rect x="210" y="356" width="389.1" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="366" font-size="11" fill="#0f4a2e" text-anchor="end">93</text>
+<rect x="210" y="369" width="241.2" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="379" font-size="11" fill="#1d4e8f" text-anchor="end">57</text>
+<text x="200" y="396" font-size="12" fill="#12241c" text-anchor="end">GB15</text>
+<text x="200" y="409" font-size="10.5" fill="#3c5a4c" text-anchor="end">K が大きい</text>
+<rect x="210" y="386" width="382.6" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="396" font-size="11" fill="#0f4a2e" text-anchor="end">91</text>
+<rect x="210" y="399" width="226.6" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="409" font-size="11" fill="#1d4e8f" text-anchor="end">54</text>
+<text x="200" y="426" font-size="12" fill="#12241c" text-anchor="end">GB16</text>
+<text x="200" y="439" font-size="10.5" fill="#3c5a4c" text-anchor="end">K が大きい</text>
+<rect x="210" y="416" width="400.4" height="11" fill="#1f7a4d"/>
+<text x="680.4" y="426" font-size="11" fill="#0f4a2e" text-anchor="end">95</text>
+<rect x="210" y="429" width="234.2" height="11" fill="#1d4e8f" fill-opacity="0.35" stroke="#1d4e8f" stroke-dasharray="3 2"/>
+<text x="680.4" y="439" font-size="11" fill="#1d4e8f" text-anchor="end">56</text>
+<line x1="630.0" y1="48" x2="630.0" y2="444" stroke="#8f2f2f" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text x="630.0" y="460" font-size="11.5" fill="#8f2f2f" text-anchor="middle">cuBLAS = 100</text>
+</svg>
+<figcaption>cuBLAS を 100 とした速さ。TLX (緑) は正方形で 80〜102、K の大きい形でも 88〜95 を保つ。手書き CUDA (青の点線) は K が 4096 以下の正方形では cuBLAS に並ぶのに、K の大きい形で半分強まで落ちる。手書き版のソースには K 方向を分割して並べる仕組み (split-K) が無い。出力が小さく K が大きい形では出力のタイルが 148 個の SM (計算の単位) より少なくなり、GPU の一部が遊んでいると考えられる (タイル数からの推定で、プロファイラでは確かめていない)。</figcaption>
+</figure>
+
+<table><tr><th>形</th><th>M x N x K</th><th>cuBLAS</th><th>TLX</th><th>手書き CUDA v7a</th><th>手書き CUDA v7c</th><th>TLX / cuBLAS (4 台の幅)</th></tr>
+<tr><td>SQ4096 (正方形)</td><td>4096 x 4096 x 4096</td><td class="n">1,370</td><td class="n">1,272</td><td class="n">1,337</td><td class="n">1,380</td><td class="n">93 %</td></tr>
+<tr><td>GB1 (正方形)</td><td>8192 x 8192 x 1024</td><td class="n">1,411</td><td class="n no">1,126</td><td class="n">1,385</td><td class="n">1,241</td><td class="n">80 %</td></tr>
+<tr><td>GB2 (正方形)</td><td>8192 x 8192 x 2048</td><td class="n">1,461</td><td class="n">1,291</td><td class="n">1,448</td><td class="n">1,270</td><td class="n">88 %</td></tr>
+<tr><td>GB3 (正方形)</td><td>8192 x 8192 x 4096</td><td class="n">1,392</td><td class="n">1,319</td><td class="n">1,394</td><td class="n">1,184</td><td class="n">95 %</td></tr>
+<tr><td>GB4 (正方形)</td><td>8192 x 8192 x 8192</td><td class="n">1,352</td><td class="n y">1,354</td><td class="n">1,263</td><td class="n">1,104</td><td class="n">100 %</td></tr>
+<tr><td>GB5 (正方形)</td><td>8192 x 8192 x 16384</td><td class="n">1,371</td><td class="n y">1,396</td><td class="n">1,211</td><td class="n">1,136</td><td class="n">102 %</td></tr>
+<tr><td>GB7 (縦に細長い)</td><td>589824 x 256 x 128</td><td class="n">548</td><td class="n no">344</td><td class="n no">415</td><td class="n">524</td><td class="n">63 %</td></tr>
+<tr><td>GB9 (縦に細長い)</td><td>589824 x 512 x 2048</td><td class="n">1,168</td><td class="n">1,135</td><td class="n">1,166</td><td class="n">1,057</td><td class="n">97 %</td></tr>
+<tr><td>GB12 (K が小さい)</td><td>2048 x 64512 x 256</td><td class="n">872</td><td class="n no">727</td><td class="n no">736</td><td class="n">749</td><td class="n">83 %</td></tr>
+<tr><td>GB13 (K が大きい)</td><td>512 x 4096 x 64512</td><td class="n">1,359</td><td class="n">1,195</td><td class="n no">707</td><td class="n">731</td><td class="n">88 %</td></tr>
+<tr><td>GB14 (K が大きい)</td><td>2304 x 1024 x 32768</td><td class="n">1,397</td><td class="n">1,294</td><td class="n no">802</td><td class="n">836</td><td class="n">93 %</td></tr>
+<tr><td>GB15 (K が大きい)</td><td>2304 x 1024 x 63488</td><td class="n">1,476</td><td class="n">1,344</td><td class="n no">796</td><td class="n">794</td><td class="n">91 %</td></tr>
+<tr><td>GB16 (K が大きい)</td><td>2304 x 1024 x 65536</td><td class="n">1,416</td><td class="n">1,350</td><td class="n no">789</td><td class="n">764</td><td class="n">95 %</td></tr>
+</table>
+<p>bf16、A は (M, K)、B は (N, K) に K 方向で並べた形、出力 bf16、内部の足し算は fp32。単位は TFLOPS。値は 4 台の GPU それぞれで 15 周交互に測った中央値の、さらに 4 台の中央値。TLX は既定の当て推量の設定 (<code>TLX_GEMM_USE_HEURISTIC=1</code>) を使った。fbtriton 3.7.4 で測った。TLX の fork を同じコミットから組み立てた版 (3.10.0+fb) でも、比の違いは 0〜5 ポイントだった。</p>
+
+<p>答えは、fp64 で計算した値との差で別に確かめた。手書き CUDA も TLX も、誤差は cuBLAS と同じ大きさだった (たとえば 4096 の正方形で最大 7.8e-3、cuBLAS も 7.8e-3)。</p>
+
+<h3>TLX の弱い形は、書き方ではなく設定のせいだった</h3>
+
+<p>TLX は縦に細長い形で cuBLAS の 63 % に落ちた。これが TLX の書き方の限界なのか、選んだ設定のせいなのかを分けるため、fp16 で自動調整 (いくつもの設定を試して一番速いものを選ぶ機能) を使った。自動調整には形 1 つあたり数分かかる。</p>
+
+<table><tr><th>形</th><th>cuBLAS</th><th>TLX 既定</th><th>TLX 自動調整</th><th>CUTLASS C++</th><th>CuTe DSL</th><th>Triton 09 (warp 分業)</th><th>Triton 素直</th></tr>
+<tr><td>GB1 (正方形)</td><td class="n">1,447</td><td class="n">1,342</td><td class="n y">1,428</td><td class="n">1,408</td><td class="n">1,410</td><td class="n">1,287</td><td class="n">895</td></tr>
+<tr><td>GB2 (正方形)</td><td class="n">1,377</td><td class="n">1,364</td><td class="n y">1,473</td><td class="n">1,502</td><td class="n">1,504</td><td class="n">1,450</td><td class="n">907</td></tr>
+<tr><td>GB3 (正方形)</td><td class="n">1,415</td><td class="n">1,431</td><td class="n">1,297</td><td class="n">1,380</td><td class="n">1,392</td><td class="n">1,196</td><td class="n">978</td></tr>
+<tr><td>GB4 (正方形)</td><td class="n">1,274</td><td class="n">1,319</td><td class="n y">1,300</td><td class="n">1,214</td><td class="n">1,285</td><td class="n">1,172</td><td class="n">1,016</td></tr>
+<tr><td>GB5 (正方形)</td><td class="n">1,356</td><td class="n">1,334</td><td class="n y">1,352</td><td class="n">1,149</td><td class="n">1,208</td><td class="n">1,195</td><td class="n">1,040</td></tr>
+<tr><td>GB6 (縦に細長い)</td><td class="n">499</td><td class="n no">419</td><td class="n y">671</td><td class="n">660</td><td class="n">543</td><td class="n">665</td><td class="n">322</td></tr>
+<tr><td>GB7 (縦に細長い)</td><td class="n">528</td><td class="n no">379</td><td class="n y">532</td><td class="n">534</td><td class="n">496</td><td class="n">479</td><td class="n">264</td></tr>
+<tr><td>GB8 (縦に細長い)</td><td class="n">596</td><td class="n no">483</td><td class="n y">675</td><td class="n">663</td><td class="n">538</td><td class="n">631</td><td class="n">320</td></tr>
+<tr><td>GB9 (縦に細長い)</td><td class="n">1,089</td><td class="n">1,141</td><td class="n y">1,163</td><td class="n">1,255</td><td class="n">1,017</td><td class="n">1,003</td><td class="n">833</td></tr>
+<tr><td>GB10 (横に広い)</td><td class="n">1,155</td><td class="n">1,167</td><td class="n y">1,166</td><td class="n">1,305</td><td class="n">1,294</td><td class="n">1,074</td><td class="n">970</td></tr>
+<tr><td>GB11 (横に広い)</td><td class="n">1,179</td><td class="n">1,167</td><td class="n">1,149</td><td class="n">1,294</td><td class="n">1,285</td><td class="n">1,064</td><td class="n">986</td></tr>
+<tr><td>GB12 (K が小さい)</td><td class="n">909</td><td class="n no">615</td><td class="n y">909</td><td class="n">903</td><td class="n">916</td><td class="n">831</td><td class="n">419</td></tr>
+<tr><td>GB13 (K が大きい)</td><td class="n">1,337</td><td class="n no">1,082</td><td class="n">1,231</td><td class="n">1,211</td><td class="n">1,239</td><td class="n">892</td><td class="n">747</td></tr>
+<tr><td>GB14 (K が大きい)</td><td class="n">1,184</td><td class="n">1,234</td><td class="n y">1,340</td><td class="n">1,278</td><td class="n">1,289</td><td class="n">1,077</td><td class="n">823</td></tr>
+<tr><td>GB15 (K が大きい)</td><td class="n">1,330</td><td class="n">1,290</td><td class="n">1,237</td><td class="n">1,285</td><td class="n">1,300</td><td class="n">975</td><td class="n">820</td></tr>
+<tr><td>GB16 (K が大きい)</td><td class="n">1,279</td><td class="n">1,205</td><td class="n y">1,278</td><td class="n">1,282</td><td class="n">1,302</td><td class="n">1,046</td><td class="n">815</td></tr>
+</table>
+<p>fp16、A は (M, K)、B は (K, N)、出力 fp16。各実装を別々のプロセスで測り、それぞれの最良値を並べた。交互に測った bf16 の表とは違い、<b>±10 % 程度の差は区別できない</b>。CUTLASS C++ と CuTe DSL はタイルの大きさ 4 通りの最良値で、正規分布のデータ。K が 64512 以上の 3 つの形では、CUTLASS の付属の答え合わせが落ちた。許容幅が fp16 の出力に対して厳しすぎるためで、時間だけを記録した。自動調整の TLX は、最初の測定で同じ GPU に 2 本の測定が重なっていたので、空いている GPU で測り直した値を載せた。</p>
+
+<p>自動調整の TLX は、既定の設定で弱かった細長い形 (GB6〜8) と GB12 で cuBLAS に並ぶか上回った。たとえば GB6 は 419 から 671 TFLOPS になり、cuBLAS の 499 を超える。つまり TLX のカーネル自体は細長い形でも速く書けていて、<b>弱さは「どの設定を選ぶか」の当て推量にあった</b>。一方、CUTLASS も GB6〜8 で cuBLAS より 1〜32 % 速い。cuBLAS 自身もこれらの形で最良の設定を選べていないことになる。</p>
+
+<h2>5. attention の結果</h2>
+
+<p>attention は、単語どうしの関係の強さを全部の組み合わせで計算する部分で、大規模言語モデルの計算の大きな割合を占める。比べたのは、TLX のチュートリアル、FA4 (FlashAttention 4、CuTe DSL で書かれた最速級の実装、版 4.0.0b45)、cuDNN (NVIDIA のライブラリ、PyTorch の SDPA 経由) の 3 つ。bf16、ヘッドの次元は 128。形は論文の Table 6 と同じ「バッチ 4、ヘッド 48、系列長 1024〜16384」に、別の形 2 つを足した。1 台の上で 3 つを交互に 9 周測り、これを 2 台で行った。2 台の間の差は数 % だった。</p>
+
+<figure>
+<svg viewBox="0 0 880 360" width="100%" style="max-width:880px" role="img" aria-label="attention で FA4 を 100 とした TLX の速さ。系列長ごと、4 つの場合ごと">
+<text x="30" y="20" font-size="12.5" fill="#0f4a2e" font-weight="600">FA4 を 100 としたときの TLX の速さ (バッチ 4、ヘッド 48、系列長 1024 から 16384)</text>
+<text x="120" y="46" font-size="12.5" fill="#12241c" text-anchor="middle" font-weight="600">順方向・マスクなし</text>
+<rect x="40" y="139.2" width="24" height="160.8" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="52" y="135.2" font-size="10.5" fill="#12241c" text-anchor="middle">89</text>
+<text x="52" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">1k</text>
+<rect x="74" y="82.9" width="24" height="217.1" fill="#1f7a4d" fill-opacity="1"/>
+<text x="86" y="78.9" font-size="10.5" fill="#12241c" text-anchor="middle">121</text>
+<text x="86" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">2k</text>
+<rect x="108" y="80.2" width="24" height="219.8" fill="#1f7a4d" fill-opacity="1"/>
+<text x="120" y="76.2" font-size="10.5" fill="#12241c" text-anchor="middle">122</text>
+<text x="120" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">4k</text>
+<rect x="142" y="77.9" width="24" height="222.1" fill="#1f7a4d" fill-opacity="1"/>
+<text x="154" y="73.9" font-size="10.5" fill="#12241c" text-anchor="middle">123</text>
+<text x="154" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">8k</text>
+<rect x="176" y="95.5" width="24" height="204.5" fill="#1f7a4d" fill-opacity="1"/>
+<text x="188" y="91.5" font-size="10.5" fill="#12241c" text-anchor="middle">114</text>
+<text x="188" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">16k</text>
+<line x1="34" y1="120.0" x2="216" y2="120.0" stroke="#8f2f2f" stroke-width="1.2" stroke-dasharray="5 3"/>
+<text x="325" y="46" font-size="12.5" fill="#12241c" text-anchor="middle" font-weight="600">順方向・因果マスク</text>
+<rect x="245" y="179.0" width="24" height="121.0" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="257" y="175.0" font-size="10.5" fill="#12241c" text-anchor="middle">67</text>
+<text x="257" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">1k</text>
+<rect x="279" y="162.0" width="24" height="138.0" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="291" y="158.0" font-size="10.5" fill="#12241c" text-anchor="middle">77</text>
+<text x="291" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">2k</text>
+<rect x="313" y="160.9" width="24" height="139.1" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="325" y="156.9" font-size="10.5" fill="#12241c" text-anchor="middle">77</text>
+<text x="325" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">4k</text>
+<rect x="347" y="157.3" width="24" height="142.7" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="359" y="153.3" font-size="10.5" fill="#12241c" text-anchor="middle">79</text>
+<text x="359" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">8k</text>
+<rect x="381" y="144.5" width="24" height="155.5" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="393" y="140.5" font-size="10.5" fill="#12241c" text-anchor="middle">86</text>
+<text x="393" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">16k</text>
+<line x1="239" y1="120.0" x2="421" y2="120.0" stroke="#8f2f2f" stroke-width="1.2" stroke-dasharray="5 3"/>
+<text x="530" y="46" font-size="12.5" fill="#12241c" text-anchor="middle" font-weight="600">逆方向・マスクなし</text>
+<rect x="450" y="165.9" width="24" height="134.1" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="462" y="161.9" font-size="10.5" fill="#12241c" text-anchor="middle">75</text>
+<text x="462" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">1k</text>
+<rect x="484" y="123.8" width="24" height="176.2" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="496" y="119.8" font-size="10.5" fill="#12241c" text-anchor="middle">98</text>
+<text x="496" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">2k</text>
+<rect x="518" y="119.6" width="24" height="180.4" fill="#1f7a4d" fill-opacity="1"/>
+<text x="530" y="115.6" font-size="10.5" fill="#12241c" text-anchor="middle">100</text>
+<text x="530" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">4k</text>
+<rect x="552" y="115.2" width="24" height="184.8" fill="#1f7a4d" fill-opacity="1"/>
+<text x="564" y="111.2" font-size="10.5" fill="#12241c" text-anchor="middle">103</text>
+<text x="564" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">8k</text>
+<rect x="586" y="113.7" width="24" height="186.3" fill="#1f7a4d" fill-opacity="1"/>
+<text x="598" y="109.7" font-size="10.5" fill="#12241c" text-anchor="middle">104</text>
+<text x="598" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">16k</text>
+<line x1="444" y1="120.0" x2="626" y2="120.0" stroke="#8f2f2f" stroke-width="1.2" stroke-dasharray="5 3"/>
+<text x="735" y="46" font-size="12.5" fill="#12241c" text-anchor="middle" font-weight="600">逆方向・因果マスク</text>
+<rect x="655" y="194.7" width="24" height="105.3" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="667" y="190.7" font-size="10.5" fill="#12241c" text-anchor="middle">58</text>
+<text x="667" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">1k</text>
+<rect x="689" y="168.8" width="24" height="131.2" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="701" y="164.8" font-size="10.5" fill="#12241c" text-anchor="middle">73</text>
+<text x="701" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">2k</text>
+<rect x="723" y="136.7" width="24" height="163.3" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="735" y="132.7" font-size="10.5" fill="#12241c" text-anchor="middle">91</text>
+<text x="735" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">4k</text>
+<rect x="757" y="138.4" width="24" height="161.6" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="769" y="134.4" font-size="10.5" fill="#12241c" text-anchor="middle">90</text>
+<text x="769" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">8k</text>
+<rect x="791" y="133.4" width="24" height="166.6" fill="#8a5a12" fill-opacity="0.55"/>
+<text x="803" y="129.4" font-size="10.5" fill="#12241c" text-anchor="middle">93</text>
+<text x="803" y="314" font-size="10" fill="#3c5a4c" text-anchor="middle">16k</text>
+<line x1="649" y1="120.0" x2="831" y2="120.0" stroke="#8f2f2f" stroke-width="1.2" stroke-dasharray="5 3"/>
+<text x="30" y="334" font-size="11.5" fill="#3c5a4c">赤い点線が FA4 = 100。緑は FA4 より速い、茶色は遅い。棒の下の数字は系列長 (k = 1024)。</text>
+</svg>
+<figcaption>TLX が FA4 より速いのは、マスクなしで系列長 2048 以上の順方向だけ。逆方向のマスクなしはほぼ互角で、因果マスクありは順方向も逆方向も FA4 より遅い。系列長 1024 ではどの場合も遅い。</figcaption>
+</figure>
+
+<table><tr><th>場合</th><th>B x H x S</th><th>TLX</th><th>FA4</th><th>cuDNN</th><th>TLX / FA4</th><th>TLX (fork) / FA4</th></tr>
+<tr><td>順・マスクなし</td><td>4 x 48 x 1024</td><td class="n">963</td><td class="n">1,078</td><td class="n">1,116</td><td class="n no">89 %</td><td class="n">85 %</td></tr>
+<tr><td>順・マスクなし</td><td>4 x 48 x 2048</td><td class="n">1,373</td><td class="n">1,138</td><td class="n">1,199</td><td class="n y">121 %</td><td class="n">121 %</td></tr>
+<tr><td>順・マスクなし</td><td>4 x 48 x 4096</td><td class="n">1,490</td><td class="n">1,220</td><td class="n">1,275</td><td class="n y">122 %</td><td class="n">119 %</td></tr>
+<tr><td>順・マスクなし</td><td>4 x 48 x 8192</td><td class="n">1,539</td><td class="n">1,247</td><td class="n">1,298</td><td class="n y">123 %</td><td class="n">122 %</td></tr>
+<tr><td>順・マスクなし</td><td>4 x 48 x 16384</td><td class="n">1,508</td><td class="n">1,327</td><td class="n">1,326</td><td class="n y">114 %</td><td class="n">113 %</td></tr>
+<tr><td>順・マスクなし</td><td>2 x 32 x 4096</td><td class="n">1,486</td><td class="n">1,216</td><td class="n">1,286</td><td class="n y">122 %</td><td class="n">120 %</td></tr>
+<tr><td>順・マスクなし</td><td>8 x 16 x 2048</td><td class="n">1,366</td><td class="n">1,150</td><td class="n">1,197</td><td class="n y">119 %</td><td class="n">113 %</td></tr>
+<tr><td>順・因果</td><td>4 x 48 x 1024</td><td class="n">488</td><td class="n">727</td><td class="n">769</td><td class="n no">67 %</td><td class="n">60 %</td></tr>
+<tr><td>順・因果</td><td>4 x 48 x 2048</td><td class="n">753</td><td class="n">983</td><td class="n">974</td><td class="n no">77 %</td><td class="n">84 %</td></tr>
+<tr><td>順・因果</td><td>4 x 48 x 4096</td><td class="n">899</td><td class="n">1,163</td><td class="n">1,147</td><td class="n no">77 %</td><td class="n">84 %</td></tr>
+<tr><td>順・因果</td><td>4 x 48 x 8192</td><td class="n">972</td><td class="n">1,226</td><td class="n">1,223</td><td class="n no">79 %</td><td class="n">88 %</td></tr>
+<tr><td>順・因果</td><td>4 x 48 x 16384</td><td class="n">1,087</td><td class="n">1,259</td><td class="n">1,246</td><td class="n no">86 %</td><td class="n">94 %</td></tr>
+<tr><td>順・因果</td><td>2 x 32 x 4096</td><td class="n">872</td><td class="n">1,153</td><td class="n">1,109</td><td class="n no">76 %</td><td class="n">88 %</td></tr>
+<tr><td>順・因果</td><td>8 x 16 x 2048</td><td class="n">783</td><td class="n">1,008</td><td class="n">1,002</td><td class="n no">78 %</td><td class="n">88 %</td></tr>
+<tr><td>逆・マスクなし</td><td>4 x 48 x 1024</td><td class="n">363</td><td class="n">487</td><td class="n">556</td><td class="n no">75 %</td><td class="n">79 %</td></tr>
+<tr><td>逆・マスクなし</td><td>4 x 48 x 2048</td><td class="n">925</td><td class="n">945</td><td class="n">989</td><td class="n">98 %</td><td class="n">111 %</td></tr>
+<tr><td>逆・マスクなし</td><td>4 x 48 x 4096</td><td class="n">1,085</td><td class="n">1,082</td><td class="n">1,042</td><td class="n">100 %</td><td class="n">108 %</td></tr>
+<tr><td>逆・マスクなし</td><td>4 x 48 x 8192</td><td class="n">1,190</td><td class="n">1,160</td><td class="n">1,097</td><td class="n">103 %</td><td class="n">109 %</td></tr>
+<tr><td>逆・マスクなし</td><td>4 x 48 x 16384</td><td class="n">1,246</td><td class="n">1,204</td><td class="n">1,128</td><td class="n">104 %</td><td class="n">108 %</td></tr>
+<tr><td>逆・マスクなし</td><td>2 x 32 x 4096</td><td class="n">1,061</td><td class="n">1,083</td><td class="n">1,067</td><td class="n">98 %</td><td class="n">108 %</td></tr>
+<tr><td>逆・マスクなし</td><td>8 x 16 x 2048</td><td class="n">853</td><td class="n">979</td><td class="n">1,010</td><td class="n no">87 %</td><td class="n">97 %</td></tr>
+<tr><td>逆・因果</td><td>4 x 48 x 1024</td><td class="n">140</td><td class="n">240</td><td class="n">280</td><td class="n no">58 %</td><td class="n">77 %</td></tr>
+<tr><td>逆・因果</td><td>4 x 48 x 2048</td><td class="n">542</td><td class="n">744</td><td class="n">813</td><td class="n no">73 %</td><td class="n">90 %</td></tr>
+<tr><td>逆・因果</td><td>4 x 48 x 4096</td><td class="n">837</td><td class="n">922</td><td class="n">975</td><td class="n">91 %</td><td class="n">100 %</td></tr>
+<tr><td>逆・因果</td><td>4 x 48 x 8192</td><td class="n">952</td><td class="n">1,061</td><td class="n">1,054</td><td class="n no">90 %</td><td class="n">94 %</td></tr>
+<tr><td>逆・因果</td><td>4 x 48 x 16384</td><td class="n">1,066</td><td class="n">1,152</td><td class="n">1,083</td><td class="n">93 %</td><td class="n">97 %</td></tr>
+<tr><td>逆・因果</td><td>2 x 32 x 4096</td><td class="n">730</td><td class="n">894</td><td class="n">977</td><td class="n no">82 %</td><td class="n">96 %</td></tr>
+<tr><td>逆・因果</td><td>8 x 16 x 2048</td><td class="n">381</td><td class="n">613</td><td class="n">727</td><td class="n no">62 %</td><td class="n">87 %</td></tr>
+</table>
+<p>単位は TFLOPS (逆方向は順方向の 2.5 倍の計算量として数えた。因果マスクありは半分として数えた)。「TLX / FA4」は fbtriton 3.7.4 での比。右端は、チュートリアルと同じコミットから組み立てた fork (3.10.0+fb) で測り直した比で、こちらは 1 台だけで測った。逆方向は fork のほうが 4〜25 ポイント良くなった。</p>
+
+<h3>速さの一部は精度と引き換え</h3>
+
+<table><tr><th>場合</th><th>B x H x S</th><th>bf16 に丸めただけの誤差</th><th>TLX</th><th>FA4</th><th>cuDNN</th></tr>
+<tr><td>マスクなし</td><td>2 x 32 x 4096</td><td class="n">2.9e-05</td><td class="n no">1.1e-04</td><td class="n">4.7e-05</td><td class="n">4.7e-05</td></tr>
+<tr><td>マスクなし</td><td>4 x 48 x 1024</td><td class="n">5.8e-05</td><td class="n no">2.1e-04</td><td class="n">9.2e-05</td><td class="n">9.2e-05</td></tr>
+<tr><td>マスクなし</td><td>4 x 48 x 2048</td><td class="n">4.1e-05</td><td class="n no">1.5e-04</td><td class="n">6.6e-05</td><td class="n">6.6e-05</td></tr>
+<tr><td>因果</td><td>2 x 32 x 4096</td><td class="n">5.6e-05</td><td class="n">8.6e-05</td><td class="n">8.7e-05</td><td class="n">8.6e-05</td></tr>
+<tr><td>因果</td><td>4 x 48 x 1024</td><td class="n">1.1e-04</td><td class="n">1.6e-04</td><td class="n">1.6e-04</td><td class="n">1.6e-04</td></tr>
+<tr><td>因果</td><td>4 x 48 x 2048</td><td class="n">7.7e-05</td><td class="n">1.2e-04</td><td class="n">1.2e-04</td><td class="n">1.2e-04</td></tr>
+</table>
+<p>fp64 で計算した答えとの差の平均。「bf16 に丸めただけの誤差」は、正しい答えを bf16 に丸めたときに必ず出る分で、これより小さくはならない。<b>マスクなしでは TLX の誤差が FA4 と cuDNN の 2.2〜2.3 倍</b>あった。ソースを読むと、TLX のチュートリアルは指数関数を bf16 の精度で近似する命令列を自前で書いている (<code>_s2_exp2_bf16</code>)。マスクなしで速いのは、この省略が効いている可能性が高い。誤差は 1e-4 の桁で実用上は小さいが、同じ精度での比較ではない。</p>
+
+<h3>論文の形だけに作り込まれた道がある</h3>
+
+<p>TLX の attention の入口 (<code>attention()</code>) は、入力の形をそのまま数で判定して道を選ぶ。</p>
+
+<figure>
+<svg viewBox="0 0 880 250" width="100%" style="max-width:880px" role="img" aria-label="TLX の attention が入力の形を見て道を選ぶ流れ">
+<defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker></defs>
+<rect x="20" y="95" width="170" height="60" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="105" y="120" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">attention()</text><text x="105" y="140" font-size="11.5" fill="#3c5a4c" text-anchor="middle">形と並び方を調べる</text>
+<path d="M192 125 L262 50" stroke="#3c5a4c" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="265" y="20" width="330" height="60" rx="8" fill="#ffffff" stroke="#3c5a4c"/>
+<text x="280" y="44" font-size="12.5" fill="#12241c" font-weight="600">paper_shape</text>
+<text x="280" y="64" font-size="11.5" fill="#3c5a4c">B x S = 32768, H = 16, D = 128</text>
+<path d="M597 50 L637 50" stroke="#3c5a4c" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="640" y="28" width="220" height="44" rx="8" fill="#fdf3e2" stroke="#8a5a12"/>
+<text x="750" y="55" font-size="12" fill="#8a5a12" text-anchor="middle" font-weight="600">専用の因果マスク版</text>
+<path d="M192 125 L262 125" stroke="#3c5a4c" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="265" y="95" width="330" height="60" rx="8" fill="#ffffff" stroke="#3c5a4c"/>
+<text x="280" y="119" font-size="12.5" fill="#12241c" font-weight="600">certified_tb_shape</text>
+<text x="280" y="139" font-size="11.5" fill="#3c5a4c">B = 4, H = 48, 連続した BHSD</text>
+<path d="M597 125 L637 125" stroke="#3c5a4c" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="640" y="103" width="220" height="44" rx="8" fill="#fdf3e2" stroke="#8a5a12"/>
+<text x="750" y="130" font-size="12" fill="#8a5a12" text-anchor="middle" font-weight="600">専用の因果マスク版</text>
+<path d="M192 125 L262 200" stroke="#3c5a4c" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="265" y="170" width="330" height="60" rx="8" fill="#ffffff" stroke="#3c5a4c"/>
+<text x="280" y="194" font-size="12.5" fill="#12241c" font-weight="600">S が 1024 から 32768 の 2 のべき</text>
+<text x="280" y="214" font-size="11.5" fill="#3c5a4c">マスクなし・bf16・D = 128</text>
+<path d="M597 200 L637 200" stroke="#3c5a4c" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="640" y="178" width="220" height="44" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/>
+<text x="750" y="205" font-size="12" fill="#1f7a4d" text-anchor="middle" font-weight="600">長さを焼き込んだ速い版</text>
+</svg>
+<figcaption>上の 2 つは、論文の表の形に完全一致したときだけ入る専用の因果マスク版。今回の測定はデータの並び方が違う (BSHD を並べ替えた形) ので、この 2 つには入っていない。3 つ目の「長さを焼き込んだ版」には入っていて、マスクなしの速さの一部はこれによる。</figcaption>
+</figure>
+
+<p>論文で報告された因果マスクの数字は、上の専用の道を通った可能性がある。今回はその道を測っていない。言えるのは、<b>一般の並び方で使った場合、TLX の因果マスクは FA4 の 67〜86 %</b> ということだけである。</p>
+
+<h2>6. 見つかった不具合</h2>
+
+<table>
+<tr><th>何が</th><th>どうなる</th><th>今の版では</th></tr>
+<tr><td>pip で配っている fbtriton 3.7.4 と、チュートリアルの版のずれ</td><td>attention を最初に呼んだ 1 回だけ <code>AttributeError: tlx has no attribute num_warps</code> で落ち、2 回目からは動く。最初の測定では「系列長 1024 だけ動かない」ように見えた</td><td>fork を同じコミット (<code>778f87cc</code>) から組み立てると起きない</td></tr>
+<tr><td>fbtriton 3.7.4 で Triton チュートリアル 09 の <code>warp_specialize=True</code></td><td>全部の形で <code>'arith.andi' op does not have expected attribute ttg.partition</code> でコンパイルが落ちる</td><td>fork 3.10.0+fb では fp16 で動いた (GB1 1,288 TFLOPS)。bf16 では別の型の食い違いで落ちたが、原因は調べていない</td></tr>
+<tr><td>pip で FA4 を入れたとき</td><td>依存関係の解決で、fbtriton が普通の Triton 3.9 に黙って置き換わる。TLX は <code>triton.Config</code> の引数エラーで動かなくなる</td><td>FA4 は <code>--no-deps</code> で入れる</td></tr>
+</table>
+
+<h2>7. わかっていないこと</h2>
+
+<ul>
+<li>H100 では測っていない。4 つのリージョンで H100 の空きが見つからなかったため、B200 だけの結果である。論文には H100 の表もある。</li>
+<li>attention の専用の道 (論文の形に一致したときだけ入るもの) の速さは測っていない。</li>
+<li>fp16 の GEMM の表は実装ごとに別々に測ったので、±10 % の差は区別できない。区別できるのは bf16 の交互測定の表だけである。</li>
+<li>手書き CUDA は 1 人が学習用に書いたもの (gau-nernst/learn-cuda、ライセンスの記載がないので手元の測定にだけ使い、配布していない)。熟練者が split-K まで入れれば、K の大きい形でも速くなるはずである。</li>
+<li>行数は「同じ仕事の部分」を目で切り出して数えたもので、切り方で数十行は動く。</li>
+</ul>
+
+<div class="lead">
+<p style="margin:0"><b>まとめ。</b>TLX は、CUDA で直接書くのと同じくらいの行数で、cuBLAS に近い GEMM を書ける道具だった。ただし行数が大きく減るわけではない。速さの差の多くは書き方ではなく「形ごとにどの設定を選ぶか」から来ていた。attention では、マスクなしの順方向で FA4 を 2 割上回るが、精度を少し手放していて、因果マスクありでは届かない。</p>
+</div>
+
+<p class="foot">
+測定: NVIDIA B200 1 台 (GPU 8 枚)、ドライバ 595.112.07、torch 2.16.0+cu132、fbtriton 3.7.4 と fork 3.10.0+fb (コミット 778f87ccfcab15a452b3822e9137a44a85ec79b1)、Triton 3.9.0、nvidia-cutlass-dsl 4.8.1 / 4.9.0、CUTLASS C++ 12e371ab、flash-attn-4 4.0.0b45、learn-cuda afcb20b1。2026-12-25 測定。<br>
+生データと測定スクリプト: <code>/Users/akazawt/tmp/cuda/exp6/pod_final/</code> (GEMM の交互測定 <code>paired/</code>、attention の交互測定 <code>pattn/</code> <code>pattn1024/</code> <code>fork/</code>、精度 <code>attn_accuracy.txt</code>)。集計は <code>/Users/akazawt/tmp/cuda/exp6/summarize.py</code> と <code>/Users/akazawt/tmp/cuda/report/gen.py</code>。<br>
+出典: TLX 論文 arXiv:2605.10905、facebookexperimental/triton、Dao-AILab/flash-attention、NVIDIA/cutlass、gau-nernst/learn-cuda。
+</p>
+
+</div>
+<script>
+/* Every code block gets a copy button that copies the text exactly as shown. */
+document.querySelectorAll('pre').forEach(function (pre) {
+  var b = document.createElement('button');
+  b.className = 'copy'; b.type = 'button'; b.textContent = 'コピー';
+  var text = (pre.querySelector('code') || pre).textContent;
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(text).then(function () {
+      b.textContent = 'コピーしました'; setTimeout(function () { b.textContent = 'コピー'; }, 1500);
+    });
+  });
+  pre.appendChild(b);
+});
+</script>
+</body>
+</html>
