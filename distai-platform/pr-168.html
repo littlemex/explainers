@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR #168: GPU カーネル 1 個を正しく測る (kernel-bench) — distai-platform</title>
+<style>
+:root{--ink:#12241c;--ink2:#3c5a4c;--line:#d5e3da;--bg:#f6faf7;--card:#fff;
+--g:#1f7a4d;--g2:#2f9e63;--gp:#e8f4ec;--gd:#0f4a2e;--warn:#8a5a12;--warnbg:#fdf3e2;--bad:#8f2f2f;--badbg:#fbeceb;
+--b:#1d4e8f;--bp:#e6eef8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.85;font-size:16px;
+font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:36px 24px 90px}
+a{color:var(--g)}
+.nav{font-size:13.5px;color:var(--ink2);margin-bottom:18px}
+h1{font-size:25px;margin:0 0 12px;line-height:1.5;border-bottom:3px solid var(--g);padding-bottom:14px}
+h2{font-size:20px;margin:48px 0 12px;padding-left:12px;border-left:5px solid var(--g2)}
+h3{font-size:16.5px;margin:28px 0 8px;color:var(--gd)}
+.lead{background:var(--gp);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:0 0 10px}
+.lead b{color:var(--gd)}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:var(--gp);color:var(--gd);font-weight:600}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+td.no{background:var(--badbg)} td.y{background:#eef7f1}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:16px 0}
+.warn{background:var(--warnbg);border:1px solid #e6cf9e;border-radius:10px;padding:14px 16px;margin:16px 0}
+.warn b{color:var(--warn)}
+.bad{background:var(--badbg);border:1px solid #e7bdba;border-radius:10px;padding:14px 16px;margin:16px 0}
+.bad b{color:var(--bad)}
+.note{background:var(--bp);border:1px solid #bed3ea;border-radius:10px;padding:14px 16px;margin:16px 0}
+.note b{color:var(--b)}
+pre{background:#10241b;color:#dff1e6;padding:14px 16px;border-radius:9px;overflow-x:auto;
+font-size:12.6px;line-height:1.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre .c{color:#8fd6b4} pre .r{color:#ffb3ac} pre .o{color:#ffd79a} pre .k{color:#9ecbff}
+code{background:var(--gp);padding:1px 5px;border-radius:4px;font-size:13.5px;
+font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+pre code{background:none;color:inherit;padding:0;font-size:inherit}
+figure{margin:22px 0;text-align:center}
+figcaption{font-size:13.5px;color:var(--ink2);margin-top:8px;text-align:left}
+ul,ol{padding-left:22px} li{margin:5px 0}
+.foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);font-size:13.5px;color:var(--ink2)}
+.big{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}
+.big>div{flex:1 1 220px;text-align:center;border:1px solid var(--line);border-radius:10px;padding:14px 10px;
+background:var(--card)}
+.big b{display:block;font-size:28px;line-height:1.15;color:var(--gd);font-variant-numeric:tabular-nums}
+.big span{font-size:12.5px;color:var(--ink2)}
+.who{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}
+.who>div{flex:1 1 300px;border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card)}
+.who h4{margin:0 0 6px;font-size:15.5px;color:var(--gd)}
+.who p{margin:4px 0;font-size:14px;color:var(--ink2)}
+.who .t{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:20px;margin-bottom:6px;
+background:var(--g);color:#fff}
+.who .t.b{background:var(--b)}
+pre{position:relative}
+.copy{position:absolute;top:6px;right:6px;font:12px ui-monospace,Menlo,monospace;background:#1f7a4d;color:#fff;
+border:0;border-radius:5px;padding:3px 9px;cursor:pointer;opacity:.85}
+.copy:hover{opacity:1}
+</style>
+<style>
+.tag{display:inline-block;font-size:12px;padding:1px 9px;border-radius:20px;border:1px solid var(--line);background:#fff;margin:0 4px 4px 0;color:var(--ink2)}
+.tag.g{background:var(--g);color:#fff;border-color:var(--g)} .tag.a{background:var(--warnbg);color:var(--warn);border-color:#e6cf9e}
+.tag.r{background:var(--badbg);color:var(--bad);border-color:#e7bdba} .tag.b{background:var(--bp);color:var(--b);border-color:#bed3ea}
+.iss{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0}
+.iss h3{margin:0 0 6px} .iss .prs{margin:10px 0 0 0;padding:10px 14px;border-left:4px solid var(--g2);background:var(--gp);border-radius:6px}
+.iss .prs.none{border-left-color:#c9d6ce;background:#f3f6f4;color:var(--ink2);font-size:14px}
+.iss .prs a{font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="nav"><a href="../index.html">explainers</a> &nbsp;/&nbsp; <a href="index.html">distai-platform シリーズ</a> &nbsp;/&nbsp; PR #168</p>
+
+<h1>PR #168: GPU カーネル 1 個を、ずれなく測る道具<br><span style="font-size:17px;color:#3c5a4c">kernel-bench: a one-GPU harness for GEMM and attention kernels</span></h1>
+<p><span class="tag a">draft (実機検証待ち)</span><span class="tag">Issue #167 を閉じる</span><span class="tag">ブランチ feat/167-kernel-bench</span><span class="tag">commit 911c2ee</span><span class="tag">examples/tools/kernel-bench/</span></p>
+
+<div class="lead">
+<p><b>結論から。</b>GPU カーネル (GEMM や attention) の速さを「ベンダーのライブラリと比べて DSL 製のカーネルは何倍速いか」のように比べるとき、<b>入力の値・測る場所(プロセス)・GPU・設定(config)のどれか 1 つでも揃えないと、答えは 20〜60 % ずれる</b>。この PR は、その 4 つを強制的に揃えて記録する測定道具 <code>examples/tools/kernel-bench/</code> を足す。</p>
+<p style="margin-bottom:0"><b>この PR でやったこと。</b><code>p6-b200.48xlarge</code> 1 台で実際にずれを測り (下の表)、その原因 4 つを直す 1 つの CLI (<code>bench</code> / <code>tune</code> / <code>profile</code> / <code>compare</code>) と、固定した 2 つの Python 環境、チームの namespace の中だけで動く Kubernetes の Job 一式、CPU だけで走る静的検査とユニットテストを足した。<b>まだ実機の GPU 上で一度も動かしていない</b> (下の 10 節)。</p>
+</div>
+
+<h2>測定した数字</h2>
+<table>
+<tr><th>#</th><th>なぜ測ったか</th><th>どう測ったか</th><th>他の選択肢</th><th>結果</th><th>関連</th></tr>
+<tr><td class="n">1</td><td>入力の<b>値</b>が速さを変えるなら、どの値を既定にするかを決め、記録しないと数字が比べられない</td><td>cuBLAS の fp16 8192x8192x16384 を、同じ GPU・同じ形のまま入力だけ正規分布 / 整数 [-8,8] / ゼロに変えて測った</td><td>CUTLASS example 70 は小さい整数、CuTe DSL の GEMM example は一様分布を既定にしている</td><td>1351 → 1692 → 2162 TFLOPS(正規分布を基準にすると整数で 1.25 倍、ゼロで 1.60 倍)</td><td>Issue #167</td></tr>
+<tr><td class="n">2</td><td>1 つの GPU で測った数字を、他の GPU の代わりに使っていないか</td><td>同じスクリプトを別プロセスで 2 つの GPU に同時に流した(1 ノード内)</td><td>そもそも複数 GPU で確かめない(素朴なベンチマークの既定)</td><td>大きな正方形の形は 3 % 以内、細い形・K が短い形は <b>-27 % から +40 %</b></td><td>fig2 の interleaved round</td></tr>
+<tr><td class="n">3</td><td>「速い」と言うとき、誰が選んだ設定(config)かを書かないと比較にならない</td><td>TLX の Blackwell GEMM チュートリアル (<code>442368x448x192</code>) を、内蔵のヒューリスティックと自動調整(autotune)の両方で測った</td><td>ヒューリスティックの値だけを公式の数字として使う</td><td>ヒューリスティック 419 TFLOPS、autotune 671 TFLOPS(cuBLAS は 499)</td><td><code>config.source</code> フィールド</td></tr>
+<tr><td class="n">4</td><td>TFLOPS だけでは正しい答えを返しているかわからない</td><td>各実装の最初の出力を、GPU 上で計算した float64 の答えと比べた(平均絶対誤差)</td><td>精度を比較しない(多くのベンチマークにこの列が無い)</td><td>TLX の attention (B=4,H=48,S=2048,D=128,bf16) は 1.49e-4、FlashAttention 4 と cuDNN は 6.57e-5(bf16 へ丸めるだけの誤差は 4.10e-5)で、TLX は FA4 より 14〜23 % 速いがこの分だけ誤差が大きい</td><td><code>accuracy</code> ブロック</td></tr>
+</table>
+<p>この 4 つの数字はすべて <code>p6-b200.48xlarge</code>(8x B200, driver 595.112.07, torch 2.16.0+cu132)1 台で 2026-12-25 に測ったもので、<a href="https://github.com/littlemex/distai-platform/issues/167">Issue #167</a> の本文に全部入っている。カーネル自体の性能の良し悪しを主張する数字ではなく、「何を揃えずに測ると何%ずれるか」を示す数字である。</p>
+
+<h2>1. kernel-bench は何をする道具か</h2>
+<p>1 つの CLI に <code>bench</code>(測る)、<code>tune</code>(autotuner を動かして選んだ設定を記録する)、<code>profile</code>(Nsight でくるむ)の 3 モードがあり、全部が同じ <code>kernel-bench/v1</code> という 1 行 1 JSON の record を書く。<code>compare</code> はその record だけを読む。<b>これは「推論ワークロード全体の速さ」を測る道具ではなく、1 個のカーネルを測る道具</b>で、ワークロード全体は <code>examples/inference/_shared/</code> の load-replay と scorer が担当する (README の「What it is for」表)。</p>
+<figure>
+<svg viewBox="0 0 880 340" width="100%" style="max-width:880px" role="img" aria-label="kernel-bench の 3 モードと 1 つの record の関係"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#8f2f2f"/></marker>
+<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1f7a4d"/></marker></defs><rect x="20" y="24" width="190" height="50" rx="8" fill="#ffffff" stroke="#9fb5a8"/><text x="115.0" y="45.0" font-size="13" fill="#12241c" text-anchor="middle" font-weight="600">shape 表 + 入力分布</text><text x="115.0" y="62.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">paper / extra / smoke</text><rect x="250" y="8" width="230" height="60" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="365.0" y="27.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">bench</text><text x="365.0" y="44.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">1 プロセス・1 GPU</text><text x="365.0" y="59.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">実装を入れ替えながら測る</text><rect x="250" y="96" width="230" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="365.0" y="117.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">tune</text><text x="365.0" y="134.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">実装自身の autotuner を</text><rect x="540" y="24" width="320" height="90" rx="8" fill="#10241b" stroke="#10241b"/><text x="700.0" y="58.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">record (JSONL)</text><text x="700.0" y="75.0" font-size="11.5" fill="#dff1e6" text-anchor="middle">run_id / accelerator / impl / config</text><text x="700.0" y="90.0" font-size="11.5" fill="#dff1e6" text-anchor="middle">ms_median, tflops, accuracy, error</text><rect x="250" y="184" width="230" height="50" rx="8" fill="#fdf3e2" stroke="#8a5a12"/><text x="365.0" y="205.0" font-size="13" fill="#8a5a12" text-anchor="middle" font-weight="600">profile</text><text x="365.0" y="222.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">nsys 常時 / ncu は opt-in</text><rect x="540" y="184" width="320" height="50" rx="8" fill="#fdf3e2" stroke="#8a5a12"/><text x="700.0" y="205.0" font-size="13" fill="#8a5a12" text-anchor="middle" font-weight="600">report (.nsys-rep)</text><text x="700.0" y="222.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">record と同じ run_id</text><rect x="540" y="270" width="320" height="50" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="700.0" y="291.0" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">compare</text><text x="700.0" y="308.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">GPU と run をまたいで比較</text><path d="M210 49 L248 38" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M210 60 L248 121" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M480 38 L538 55" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M480 121 L538 68" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M480 209 L538 209" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M700 114 L700 182" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M700 234 L700 268" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M480 209 L538 295" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)" stroke-dasharray="5 4"/></svg>
+<figcaption>kernel-bench の 3 つのモードは、同じ 1 つの record を書く。bench と tune の違いは autotuner を動かすかどうかだけで、profile はカーネルの速度の記録に Nsight のレポートを添える。compare はこの record だけを読む。</figcaption>
+</figure>
+
+<h2>2. 1 プロセス・1 GPU の中で、入れ替えながら測る</h2>
+<p>測定した数字の表の #2 の通り、別プロセス・別タイミングで測った数字は GPU ごとに最大 40 % 動く。これを防ぐため、<code>bench</code> は 1 つの case (形・dtype・layout・入力分布が 1 つに決まる単位) について、すべての実装を <b>1 つのプロセスの中で CUDA イベントを使って back-to-back に呼び</b>、呼ぶ順番を round ごとに 1 つずつ回転させる。Indexed Job の replica が、同じ case を別の GPU でもう一度実行する。</p>
+<figure>
+<svg viewBox="0 0 880 355" width="100%" style="max-width:880px" role="img" aria-label="1 プロセス内の round 順と GPU 間の比較"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#8f2f2f"/></marker>
+<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1f7a4d"/></marker></defs><text x="20" y="45" font-size="12" fill="#0f4a2e" text-anchor="start" font-weight="600">round 1</text><rect x="110" y="20" width="150" height="38" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="185.0" y="43.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">cublas</text><rect x="270" y="20" width="150" height="38" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="345.0" y="43.0" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">triton</text><rect x="430" y="20" width="150" height="38" rx="8" fill="#fdf3e2" stroke="#8a5a12"/><text x="505.0" y="43.0" font-size="13" fill="#8a5a12" text-anchor="middle" font-weight="600">tlx-heuristic</text><text x="20" y="99" font-size="12" fill="#0f4a2e" text-anchor="start" font-weight="600">round 2</text><rect x="110" y="74" width="150" height="38" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="185.0" y="97.0" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">triton</text><rect x="270" y="74" width="150" height="38" rx="8" fill="#fdf3e2" stroke="#8a5a12"/><text x="345.0" y="97.0" font-size="13" fill="#8a5a12" text-anchor="middle" font-weight="600">tlx-heuristic</text><rect x="430" y="74" width="150" height="38" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="505.0" y="97.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">cublas</text><text x="20" y="153" font-size="12" fill="#0f4a2e" text-anchor="start" font-weight="600">round 3</text><rect x="110" y="128" width="150" height="38" rx="8" fill="#fdf3e2" stroke="#8a5a12"/><text x="185.0" y="151.0" font-size="13" fill="#8a5a12" text-anchor="middle" font-weight="600">tlx-heuristic</text><rect x="270" y="128" width="150" height="38" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="345.0" y="151.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">cublas</text><rect x="430" y="128" width="150" height="38" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="505.0" y="151.0" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">triton</text><text x="20" y="190" font-size="12" fill="#3c5a4c" text-anchor="start" font-weight="400">1 回転 = 次の round で呼ぶ順を 1 つずらす</text><rect x="20" y="215" width="260" height="50" rx="8" fill="#ffffff" stroke="#9fb5a8"/><text x="150.0" y="236.0" font-size="13" fill="#12241c" text-anchor="middle" font-weight="600">GPU 0 (replica 0)</text><text x="150.0" y="253.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">同じ 3 round を実行</text><rect x="300" y="215" width="260" height="50" rx="8" fill="#ffffff" stroke="#9fb5a8"/><text x="430.0" y="236.0" font-size="13" fill="#12241c" text-anchor="middle" font-weight="600">GPU 1 (replica 1)</text><text x="430.0" y="253.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">同じ 3 round を実行</text><rect x="160" y="285" width="320" height="50" rx="8" fill="#10241b" stroke="#10241b"/><text x="320.0" y="299.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">compare</text><text x="320.0" y="316.0" font-size="11.5" fill="#dff1e6" text-anchor="middle">比率は 1 GPU・1 round の中だけ</text><text x="320.0" y="331.0" font-size="11.5" fill="#dff1e6" text-anchor="middle">round 間 / GPU 間のばらつきは別に表示</text><path d="M150 265 L260 283" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M430 265 L320 283" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/></svg>
+<figcaption>3 つの実装を同じプロセス・同じ GPU の中で、呼ぶ順を round ごとに 1 つずらしながら測る。ratio (x base) は 1 GPU・1 round の中だけで取り、round をまたいだばらつきと replica (別 GPU) 間のばらつきは別の数字として見せる。</figcaption>
+</figure>
+<p>呼び出しにかかる時間(Python のラッパー、PyTorch のキャッシュ割り当て、autotuner の検索)がカーネル本体より長い小さな形では、ホスト側が issue する速さそのものを測ってしまう。<code>timing.cpu_issue_ms_rounds</code>(最初の 32 回の呼び出しで測る)が device 側の時間の 90 % 以上になったとき、record は <code>timing.launch_bound</code> を立てて「これはカーネルの速さではなく issue の速さだ」と書く。</p>
+
+<h2>3. 1 つの case の中で、入力・精度・設定を結果と一緒に記録する</h2>
+<p>測定した数字の表の #1、#3、#4 に対応するのが、1 つの case を測るときに必ず通る 6 段階である。</p>
+<figure>
+<svg viewBox="0 0 880 160" width="100%" style="max-width:880px" role="img" aria-label="1 case の中で測定が進む順番"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#8f2f2f"/></marker>
+<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1f7a4d"/></marker></defs><rect x="20" y="30" width="130" height="70" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="85.0" y="61.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">1. 入力を 1 回だけ生成</text><text x="85.0" y="78.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">--dist, 全実装で共有</text><path d="M150 65 L165 65" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><rect x="165" y="30" width="130" height="70" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="230.0" y="61.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">2. autotuner を忘れさせる</text><text x="230.0" y="78.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">前の case の記憶を残さない</text><path d="M295 65 L310 65" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><rect x="310" y="30" width="130" height="70" rx="8" fill="#fdf3e2" stroke="#8a5a12"/><text x="375.0" y="61.0" font-size="13" fill="#8a5a12" text-anchor="middle" font-weight="600">3. 準備 + warm-up</text><text x="375.0" y="78.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">ここで configuration を読む</text><path d="M440 65 L455 65" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><rect x="455" y="30" width="130" height="70" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="520.0" y="61.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">4. float64 と比べる</text><text x="520.0" y="78.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">--accuracy fp64</text><path d="M585 65 L600 65" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><rect x="600" y="30" width="130" height="70" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="665.0" y="61.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">5. timed rounds</text><text x="665.0" y="78.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">--rounds 15, 順を回転</text><path d="M730 65 L745 65" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><rect x="745" y="30" width="130" height="70" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="810.0" y="61.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">6. 1 record を書く</text><text x="810.0" y="78.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">median, p10, p90, tflops</text><text x="440" y="130" font-size="12" fill="#8a5a12" text-anchor="middle" font-weight="400">この 6 段のうち 2 と 3 を飛ばすと、config が「誰が選んだか」書けない record になる</text></svg>
+<figcaption>1 つの case (形・dtype・layout・入力分布が 1 つに決まる単位) で起きる 6 段階。3 で configuration を記録するのは、2 つの実装が 1 つの autotuner を共有することがあるため、次の実装が動く前に読む必要があるからである。</figcaption>
+</figure>
+<p>3 段目で config を読むのは、2 つの実装が 1 つの autotuner を共有できるため(<code>tlx-heuristic</code> と <code>tlx-autotune</code> など)、次の実装が動く前に読んでおかないと、どちらの config か分からなくなるからである。<code>tune</code> モードでは、選んだ 1 つの設定だけでなく autotuner が試した候補全部 (<code>config.candidates</code>) も記録する。</p>
+
+<h2>4. ツールチェーンごとに別々の、固定された Python 環境</h2>
+<p>TLX (Triton の Blackwell 向けフォーク) は PyPI の <code>triton</code> と同じ Python パッケージ名 <code>triton</code> を名乗るので、1 つの環境に両方が入ると後から入れた方が勝つ。<a href="https://github.com/littlemex/distai-platform/blob/911c2eea8b248be1d7e97664115e2fe85873b175/examples/tools/kernel-bench/README.md#known-issues">README の Known issues</a> に記録されている実際の事故が次の図である。</p>
+<figure>
+<svg viewBox="0 0 880 275" width="100%" style="max-width:880px" role="img" aria-label="triton の名前衝突が壊すところまでの経路"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#8f2f2f"/></marker>
+<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1f7a4d"/></marker></defs><rect x="20" y="20" width="260" height="50" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="150.0" y="41.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">fbtriton 3.7.4 (TLX)</text><text x="150.0" y="58.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">tlx 環境に入っている</text><rect x="320" y="20" width="260" height="50" rx="8" fill="#fbeceb" stroke="#8f2f2f"/><text x="450.0" y="41.0" font-size="13" fill="#8f2f2f" text-anchor="middle" font-weight="600">pip install flash-attn-4</text><text x="450.0" y="58.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">同じ Python パッケージ名 triton を要求</text><rect x="620" y="20" width="240" height="50" rx="8" fill="#fbeceb" stroke="#8f2f2f"/><text x="740.0" y="41.0" font-size="13" fill="#8f2f2f" text-anchor="middle" font-weight="600">triton 3.9.0 が上書き</text><text x="740.0" y="58.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">triton という名前は 1 つしか残らない</text><path d="M280 45 L318 45" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M580 45 L618 45" stroke="#8f2f2f" stroke-width="2" fill="none" marker-end="url(#arr)"/><rect x="600" y="100" width="260" height="60" rx="8" fill="#fbeceb" stroke="#8f2f2f"/><text x="730.0" y="119.0" font-size="13" fill="#8f2f2f" text-anchor="middle" font-weight="600">TypeError</text><text x="730.0" y="136.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">Config.__init__() got an unexpected</text><text x="730.0" y="151.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">keyword argument 'ctas_per_cga'</text><path d="M740 70 L740 98" stroke="#8f2f2f" stroke-width="2" fill="none" marker-end="url(#arr)"/><rect x="20" y="190" width="840" height="70" rx="8" fill="#10241b" stroke="#10241b"/><text x="440.0" y="221.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">この PR の対策: upstream と tlx を別々の Python 環境にし、--no-deps --require-hashes で入れる。</text><text x="440.0" y="238.0" font-size="11.5" fill="#dff1e6" text-anchor="middle">selfcheck が、1 つの環境に triton を名乗るパッケージが 2 つ入っていないかを image のビルド時に確認する</text><path d="M740 160 L440 188" stroke="#1f7a4d" stroke-width="2" fill="none" marker-end="url(#arg)" stroke-dasharray="5 4"/></svg>
+<figcaption>flash-attn-4 を入れると、TLX 専用の triton (fbtriton) が標準の triton に黙って置き換わり、TLX のカーネルが動かなくなる。この悪い値の流れを断つために、ツールチェーンごとに別の Python 環境を持つ。</figcaption>
+</figure>
+<p>この事故を機械的に防ぐため、image は <code>upstream</code> と <code>tlx</code> の 2 つの Python 環境を持ち、どちらも <code>--no-deps --require-hashes</code> のハッシュ付きロックファイルから入れる。TLX は PyPI の <code>fbtriton</code> 3.7.4 ではなく、チュートリアルと同じ commit (<code>778f87cc</code>) からソースビルドする。<code>fbtriton</code> 3.7.4 では TLX の attention チュートリアルの最初の呼び出しが <code>tlx.num_warps</code> の欠如で失敗していたためである。</p>
+
+<h2>5. プロファイリングは Nsight Systems が既定、Nsight Compute は opt-in</h2>
+<p>Nsight Systems (<code>nsys</code>) は GPU の性能カウンタを必要としないので、<code>profile</code> モードは常にこれで包む。Nsight Compute (<code>ncu</code>) は性能カウンタの権限 (<code>NVreg_RestrictProfilingToAdminUsers=0</code>) をクラスタの管理者が決めるものなので、<code>--profiler ncu</code> を指定した opt-in にし、ノードの <code>/proc/driver/nvidia/params</code> を読んで権限が無ければ起動前に断る。</p>
+<figure>
+<svg viewBox="0 0 880 235" width="100%" style="max-width:880px" role="img" aria-label="プロファイラの既定値とノードの権限"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#8f2f2f"/></marker>
+<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1f7a4d"/></marker></defs><rect x="20" y="20" width="260" height="56" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="150.0" y="44.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">bench Job</text><text x="150.0" y="61.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">Pod Security restricted</text><rect x="320" y="10" width="260" height="40" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="450.0" y="26.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">nsys (Nsight Systems)</text><text x="450.0" y="43.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">既定で常時 ON</text><rect x="320" y="66" width="260" height="40" rx="8" fill="#fdf3e2" stroke="#8a5a12"/><text x="450.0" y="82.0" font-size="13" fill="#8a5a12" text-anchor="middle" font-weight="600">ncu (Nsight Compute)</text><text x="450.0" y="99.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">--profiler ncu, 既定 OFF</text><path d="M280 35 L318 30" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)"/><path d="M280 48 L318 86" stroke="#3c5a4c" stroke-width="2" fill="none" marker-end="url(#ar)" stroke-dasharray="5 4"/><rect x="620" y="66" width="240" height="60" rx="8" fill="#fbeceb" stroke="#8f2f2f"/><text x="740.0" y="92.0" font-size="13" fill="#8f2f2f" text-anchor="middle" font-weight="600">ノードの
+RmProfilingAdminOnly</text><text x="740.0" y="109.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">0 でなければ起動前に拒否</text><path d="M580 86 L618 96" stroke="#8f2f2f" stroke-width="2" fill="none" marker-end="url(#arr)"/><rect x="20" y="160" width="840" height="55" rx="8" fill="#10241b" stroke="#10241b"/><text x="440.0" y="183.5" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">restricted を外れるのは build Job の buildkit コンテナだけ</text><text x="440.0" y="200.5" font-size="11.5" fill="#dff1e6" text-anchor="middle">rootless BuildKit に必要な Unconfined と権限昇格をその 1 コンテナにだけ許し、static check がそれ以外の GPU Pod を全部検査する</text></svg>
+<figcaption>Nsight Systems はカウンタ権限を必要としないので常時 ON、Nsight Compute は管理者だけが許可する GPU 性能カウンタが要るので opt-in で、ノードの設定を読んで起動前に拒否する。</figcaption>
+</figure>
+
+<h2>6. 検証は e2e で済ませてから</h2>
+<p>静的検査 (<code>tests/0.static.sh</code>) とユニットテスト (<code>tests/1.unit.sh</code>) は、Mac ではなく実行用の EC2 ランナー上で commit <code>911c2ee</code> に対して流し、どちらも通っている(<code>0.static.sh</code> は exit 0、<code>1.unit.sh</code> は <b>209 件</b>合格)。この commit では、途中で切れた record 行を読み飛ばしてその旨を記録する処理、呼び出し回数を決める段階で失敗したときも最初のエラー・設定・精度を record に残す処理、<code>run_job</code> が再読み込みのログを空のときは上書きしない処理の 3 つを直している。ただし静的検査とユニットテストのどちらも GPU に触れない。<code>build-job.yaml</code> で image を作ってから <code>bench-job.yaml</code> と <code>profile-job.yaml</code> を実際のクラスタで動かす検証は、PR の Environment 欄に書かれている通り<b>まだ行っていない</b>(instance type、ノード数ともに pending verification)。</p>
+
+<h2>7. 上流や既存のベンチマーク手法との違い</h2>
+<table>
+<tr><th>手法</th><th>タイミングの取り方</th><th>この PR との違い</th></tr>
+<tr><td>CUTLASS example 70、CuTe DSL の公式 example</td><td>各実装が自分の既定値の入力で、自分のスクリプトの中だけで測る</td><td class="y">入力分布を <code>--dist</code> として共有し、記録に残す (測定した数字の表 #1)</td></tr>
+<tr><td><code>triton.testing.do_bench</code></td><td>L2 キャッシュを毎回消してから 1 実装ずつ測る(cold L2)</td><td class="y">既定の <code>events</code> 方式は L2 を消さず round ごとに実装を入れ替える (warm L2)。<code>do_bench</code> は <code>--timing do_bench</code> として残すが既定にはしない</td></tr>
+<tr><td><a href="https://github.com/awslabs/awsome-distributed-ai/blob/f29a252a946b35f0f51343d22a18b753ad58e25d/micro-benchmarks">awslabs/awsome-distributed-ai の micro-benchmarks/</a>(commit <code>f29a252</code> で確認)</td><td><code>nccl-tests</code>、<code>nixlbench</code>、<code>nvshmem</code> など、Slurm/Kubernetes 上で 1 つの上流バイナリを動かすレシピ</td><td class="y">カーネル単位の GEMM/attention ベンチマークは上流のこの木に無い。この PR は 1 つの Python パッケージとして実装</td></tr>
+</table>
+
+<h2>8. 検討した他の案</h2>
+<table>
+<tr><th>決めたこと</th><th>比べた案</th><th>長所 / 短所</th><th>なぜこちらか</th></tr>
+<tr><td>置き場所は <code>examples/tools/</code></td><td><code>gitops/</code> の add-on、別リポジトリ</td><td>add-on はどのワークロードも必要としないものをセルに配ることになり、別リポジトリは build と Pod Security の決まりを失う</td><td><code>gpu-debug</code> と同じ <code>examples/tools/</code>(AGENTS.md 3 節)</td></tr>
+<tr><td>比較は 1 プロセス内の interleaved round、1 Pod 1 GPU</td><td>実装ごとに別プロセス、1 Pod に 8 GPU</td><td>interleave は全実装が 1 つの環境にそろう必要があり、別プロセスは最大 60 % ずれ、1 Pod 8 GPU は GPU 間のばらつきと実装の差が混ざる</td><td>interleaved round + replica でばらつきを分けて見せる</td></tr>
+<tr><td>TLX はチュートリアルの commit からソースビルド</td><td><code>fbtriton</code> の PyPI wheel、<code>triton-utlx</code> プラグイン</td><td>ビルドは遅く、フォーク自身が固定する LLVM をダウンロードする。wheel はチュートリアルと世代がずれ、プラグインはパッケージ経路が 3 本目になる</td><td><code>778f87cc</code> からビルド</td></tr>
+<tr><td>対象は CUDA のみ、record とモード名はアクセラレータ非依存</td><td>CUDA と Neuron の両方を最初から抽象化する</td><td>最初から両方を抽象化すると 1 つのバックエンドだけを見て設計することになる。profiling は CUDA より下で何も共有しない</td><td>中立な record のまま CUDA だけを実装し、README に Neuron の差し込み口を書く(下の 9 節)</td></tr>
+</table>
+
+<h2>9. Neuron を GPU と等価に扱う原則との関係</h2>
+<p>この基盤は、Trainium (Neuron) を GPU と同じ扱いにすることを目指している (AGENTS.md 5 節)。この PR は CUDA だけを実装するが、共通にする部分と分ける部分をあらかじめ README に書いている。</p>
+<figure>
+<svg viewBox="0 0 880 260" width="100%" style="max-width:880px" role="img" aria-label="Neuron バックエンドを足すときに共通にする部分と分ける部分"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3c5a4c"/></marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#8f2f2f"/></marker>
+<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1f7a4d"/></marker></defs><text x="220" y="24" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">共通 (accelerator.type を値として渡す)</text><text x="660" y="24" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">分離 (入口だけそろえる)</text><rect x="30" y="40" width="380" height="34" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="220.0" y="61.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">CLI とモード名 (bench/tune/profile/compare)</text><rect x="30" y="82" width="380" height="34" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="220.0" y="103.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">shape 表と FLOP の数え方</text><rect x="30" y="124" width="380" height="34" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="220.0" y="145.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">round の順番と統計 (median, p10, p90)</text><rect x="30" y="166" width="380" height="34" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="220.0" y="187.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">入力分布</text><rect x="30" y="208" width="380" height="34" rx="8" fill="#e8f4ec" stroke="#1f7a4d"/><text x="220.0" y="229.0" font-size="13" fill="#0f4a2e" text-anchor="middle" font-weight="600">record の形</text><rect x="470" y="40" width="380" height="34" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="660.0" y="53.0" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">envinfo.py</text><text x="660.0" y="70.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">device / toolchain の記述</text><rect x="470" y="82" width="380" height="34" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="660.0" y="95.0" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">timing.py</text><text x="660.0" y="112.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">タイマー (CUDA event ↔ neuron-profile)</text><rect x="470" y="124" width="380" height="34" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="660.0" y="137.0" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">impls.py</text><text x="660.0" y="154.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">カーネル実装 (Triton/TLX/CuTe ↔ NKI)</text><rect x="470" y="166" width="380" height="34" rx="8" fill="#e6eef8" stroke="#1d4e8f"/><text x="660.0" y="179.0" font-size="13" fill="#1d4e8f" text-anchor="middle" font-weight="600">profile.py</text><text x="660.0" y="196.0" font-size="11.5" fill="#3c5a4c" text-anchor="middle">nsys/ncu ↔ neuron-profile</text></svg>
+<figcaption>この PR の record と CLI のモード名はアクセラレータ非依存なので、Neuron 版の kernel-bench は左の 5 つをそのまま使い、右の 4 か所だけ NKI と neuron-profile で書き直せばよい (README の Neuron 節)。この PR 自体は CUDA だけを実装する。</figcaption>
+</figure>
+<p>すでに <code>runner.CudaDevice</code> という 1 つのオブジェクトに device 操作をまとめ、タイマーも関数として渡しているので、Neuron 版を足すときに <code>runner.py</code> の呼び出し側を書き換える必要が無い。</p>
+
+<h2>10. まだ終わっていないこと</h2>
+<div class="warn"><p style="margin:0"><b>GPU 上で一度も動いていない。</b>image のビルド時間、image のサイズ、build Job が必要なディスク容量、bench Job のメモリ要求のどれも測っていない。build の <code>Dockerfile</code> の Nsight パッケージのパスと、build の init コンテナが使う BuildKit image の <code>tar</code> は、build 自体を 1 回動かすまで確かめられない。</p></div>
+<div class="note"><p style="margin:0"><b>TLX フォークのビルドがダウンロードする LLVM と NVIDIA のツールは SHA-256 で確認していない。</b>フォークの commit がバージョンを固定してはいるが、このリポジトリのチェックの対象外だと README の Known issues に書いてある。ビルドの <code>RUN</code> 手順は BuildKit デーモンとプロセス空間を共有する (<code>--oci-worker-no-process-sandbox</code>) ので、レジストリへのログイン情報と同じ空間でこの未確認のダウンロードが走る。</p></div>
+<p>PR の Test Plan もこれと揃えて「pending verification」と書かれている。README の「Declared, not tested, GPU support」(実装一覧の「Runs on」列)も、<a href="https://github.com/littlemex/distai-platform/issues/167">#167</a> の本文で検証が決まっているもの(cuBLAS・Triton・SDPA は light-tier GPU、TLX と FlashAttention 4 は <code>p6-b200</code>)以外は宣言止まりである。</p>
+
+<h2>11. awsome 側に取り込むと良いこと (提案)</h2>
+<table>
+<tr><th>#</th><th>提案</th><th>上流の今</th><th>取り込むと何が良いか</th><th>出し方</th></tr>
+<tr><td>1</td><td>1 プロセス・1 GPU・round ごとに実装を入れ替えて比較する測定法を、将来 <code>micro-benchmarks/</code> 向けのカーネル単位ベンチマークとして提案する(今回はまだ出さない)</td><td><a href="https://github.com/awslabs/awsome-distributed-ai/blob/f29a252a946b35f0f51343d22a18b753ad58e25d/micro-benchmarks">micro-benchmarks/</a>(commit <code>f29a252</code>)には <code>nccl-tests</code>、<code>nixlbench</code>、<code>nvshmem</code> はあるが、カーネル単位の GEMM/attention ベンチマークは無い</td><td>DSL 製のカーネルをベンダーライブラリと比べたい利用者が、測定した数字の表の 4 つのずれを踏まずに済む雛形になる</td><td>この PR の <code>p6-b200</code> での e2e 検証が終わってから、上流の Directory Structure に合わせた別 PR として出す。Trainium 向けの部分は出さない(AGENTS.md 0 節: 上流は Neuron を中心に扱わない)</td></tr>
+</table>
+
+<h2>12. レビューで見てほしいこと</h2>
+<div class="box">
+<ol style="margin:0">
+<li><b>record の形で足りているか。</b>Neuron バックエンドを後から足すとき、<code>accelerator.type</code> だけを見る <code>compare</code> の既定ベースライン選択 (fig6) が本当に足りるか。</li>
+<li><b>interleaved round の統計の読み方。</b>fig2 の「round 間」と「GPU 間」のばらつきを別の数字にする設計が、実際の B200 の測定 (-27%〜+40%) をどこまで説明できるか。</li>
+<li><b>ツールチェーンの分離が十分か。</b>fig4 の事故が、<code>--no-deps --require-hashes</code> と <code>selfcheck</code> だけで本当に再発しないか。</li>
+<li><b>検証の優先順位。</b>10 節の「まだ終わっていないこと」のうち、どれを ready にする前に埋めるべきか。</li>
+<li><b>Nsight Compute の既定 OFF が正しい境界か。</b>fig5 のノード権限チェックの位置(起動前に断る)が、restricted な Pod のまま成立しているか。</li>
+</ol>
+</div>
+
+<div class="lead"><p style="margin:0"><b>まとめ。</b>PR #168 は、GPU カーネルの速さ比べで実際に 20〜60 % ずれた 4 つの原因 (入力の値、測る場所、設定、精度) を、1 つの record に強制的に記録させる道具を足す。中身は静的検査とユニットテストまでしか通っておらず、GPU 上での検証がこの PR の次の一歩として残っている。</p></div>
+<p class="foot">PR: <a href="https://github.com/littlemex/distai-platform/pull/168">https://github.com/littlemex/distai-platform/pull/168</a> ・ Issue: <a href="https://github.com/littlemex/distai-platform/issues/167">#167</a>(関連 <a href="https://github.com/littlemex/distai-platform/issues/118">#118</a>, <a href="https://github.com/littlemex/distai-platform/issues/125">#125</a>, <a href="https://github.com/littlemex/distai-platform/issues/49">#49</a>)・ 背景の測定: <a href="../tlx-vs-cuda-b200.html">TLX と CUDA を B200 で比べる</a><br>数字とファイルはブランチ <code>feat/167-kernel-bench</code> の commit <code>911c2ee</code>、上流の事実は awsome-distributed-ai の commit <code>f29a252</code> から、2026-12-25 に確かめた。</p>
+
+</div>
+<script>
+/* Every code block gets a copy button that copies the text exactly as shown. */
+document.querySelectorAll('pre').forEach(function (pre) {
+  var b = document.createElement('button');
+  b.className = 'copy'; b.type = 'button'; b.textContent = 'コピー';
+  var text = (pre.querySelector('code') || pre).textContent;
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(text).then(function () {
+      b.textContent = 'コピーしました'; setTimeout(function () { b.textContent = 'コピー'; }, 1500);
+    });
+  });
+  pre.appendChild(b);
+});
+</script>
+</body>
+</html>
